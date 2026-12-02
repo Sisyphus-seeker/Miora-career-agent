@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>miora · 我的一天</title><link rel="icon" href="assets/miora-sphere.jpg">
+<link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/home.css"><link rel="stylesheet" href="assets/agent.css"></head>
+<body><a class="skip-link" href="#workspace">跳到主要内容</a>
+<main class="app-content" id="workspace" tabindex="-1">
+<header class="page-heading"><button id="resume-nav-toggle" class="icon-button" type="button" aria-controls="app-sidebar" aria-expanded="true" aria-label="收起左侧导航" hidden></button><h1 id="view-title">我的一天</h1><time id="current-date"></time></header>
+<p class="save-status" id="saveStatus" role="status" aria-live="polite"></p>
+<section data-view="today" aria-label="我的一天">
+  <div class="welcome"><div><p class="welcome-date" id="greeting-date"></p><h2>准备好，迎接下一步。</h2><p>安排今天的节奏，把想做的事一件件完成。</p><button class="btn primary" id="new-event" type="button">＋ 新建日程</button></div><img class="welcome-sphere" src="assets/miora-sphere.jpg" width="180" height="180" alt="miora 薰衣草紫通透球体"></div>
+  <p class="form-error" id="planner-error" role="alert"></p>
+  <div class="day-grid">
+    <section class="agenda panel" aria-labelledby="agenda-title"><header class="panel-head"><h2 id="agenda-title">日程安排</h2><div class="date-controls"><button class="icon-button" type="button" id="week-prev" aria-label="上一周">‹</button><input type="date" id="planner-date" aria-label="选择日程日期"><button class="icon-button" type="button" id="week-next" aria-label="下一周">›</button></div></header>
+      <div class="week-strip" id="week-strip" aria-label="选择一周中的日期"></div>
+      <div class="agenda-label"><span id="selected-date"></span><button class="text-button" id="go-today" type="button">回到今天</button></div>
+      <div id="agenda-list" class="agenda-list"></div>
+      <button class="add-event" id="add-event" type="button">＋ 添加日程</button>
+    </section>
+    <section class="todos panel" aria-labelledby="todo-title"><header class="panel-head"><div><h2 id="todo-title">待办清单 <span id="todo-count"></span></h2><p class="panel-sub">留一点时间，给重要的小事。</p></div><button class="icon-button" type="button" id="new-todo" aria-label="新建待办">＋</button></header>
+      <form class="todo-quick" id="todo-quick"><input id="todo-input" aria-label="添加待办" placeholder="添加一件想完成的事" maxlength="300" required><button class="icon-button" type="submit" aria-label="添加待办">＋</button></form>
+      <div id="todo-list" class="todo-list"></div><details class="completed-todos" id="completed-todos"><summary id="completed-summary">已完成</summary><div id="completed-list"></div></details>
+    </section>
+  </div>
+  <a class="practice-nudge" id="home-daily-open" href="index.html#practice"><span class="nudge-icon">✧</span><div><strong>给自己十道题的时间</strong><p>每天一点积累，让下一次面试更从容。</p></div><span class="nudge-action">今日十题 <span aria-hidden="true">↗</span></span></a>
+</section>
+<section data-view="resume" hidden aria-label="我的简历"><p id="resume-loading" class="subtle" role="status">正在打开简历…</p><iframe id="resume-frame" title="miora 简历编辑器" allow="clipboard-write"></iframe></section>
+<section data-view="practice" hidden aria-label="每日十题">
+  <div class="section-intro"><h2>每天十题，稳步向前。</h2><p>先写下自己的理解，再用参考答案和 miora 补全思路。</p></div>
+  <section class="daily-home"><div><h3>今天的练习</h3><p id="daily-status" role="status" aria-live="polite"></p></div><div class="daily-actions"><button class="btn ghost" id="daily-check" type="button">检查更新</button><a class="btn primary" id="daily-open" hidden>开始今日十题</a></div></section>
+  <div class="issue-toolbar"><h3>全部期次</h3><div><select id="jumpSel" aria-label="选择练习期次"></select><button class="btn" id="openBtn" type="button">打开练习</button></div></div><div class="cards" id="cards"></div>
+</section>
+<section data-view="history" hidden aria-label="作答记录"><div class="section-intro"><h2>每一次思考，都有迹可循。</h2><p>重新作答前的内容会保留在这里，随时回看自己的进步。</p></div><div class="stats" id="stats"></div><h3 class="section-label">最近作答</h3><div class="timeline" id="timeline"></div></section>
+<section data-view="notes" hidden aria-label="学习笔记"><div class="section-intro"><h2>把理解，留在这里。</h2><p>与 miora 对话后，点击“保存为学习笔记”收好值得回看的内容。</p></div><div id="workspace-notes" class="workspace-notes"></div></section>
+<section data-view="backup" hidden aria-label="数据备份"><div class="section-intro"><h2>为你的积累，留一份备份。</h2><p>包括简历、作答与历史、练习期次、日程、待办、对话和学习笔记。模型密钥不会导出。</p></div><div class="backup-panel panel"><div><h3>导出全部记录</h3><p>下载一份备份，方便迁移或恢复。</p><button class="btn primary" id="exportBtn" type="button">导出备份</button></div><hr><div><h3>从备份恢复</h3><p>合并新记录，保留当前已有内容。</p><label class="btn" for="importFile">选择备份文件</label><input type="file" class="file-input" id="importFile" accept=".json,application/json"></div></div></section>
+</main>
+<aside id="agent-home"></aside>
+<dialog class="mi-dialog" id="planner-dialog" aria-labelledby="planner-dialog-title"><form id="planner-form"><div class="dialog-title"><h2 id="planner-dialog-title">新建日程</h2><button class="icon-button" type="button" data-close aria-label="关闭编辑">×</button></div>
+<label>标题<input name="title" maxlength="300" required autocomplete="off"></label><label><span id="planner-date-label">日期</span><input type="date" name="date"></label>
+<div class="form-row" id="event-times"><label>开始时间<input name="start" type="time"></label><label>结束时间<input name="end" type="time"></label></div><p class="subtle" id="all-day-hint">时间留空表示全天安排。</p>
+<label id="event-location">地点或会议链接<input name="location" maxlength="500" autocomplete="off"></label><label>备注<textarea name="notes" rows="3" maxlength="10000"></textarea></label>
+<p class="form-error" id="planner-form-error" role="alert"></p><footer><button class="btn danger" id="delete-planner" type="button" hidden>删除</button><span class="spacer"></span><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="submit">保存</button></footer></form></dialog>
+<script src="assets/highlight.js"></script><script src="assets/storage.js"></script><script src="assets/shell.js"></script><script src="assets/home.js"></script><script src="assets/planner.js"></script><script src="assets/agent.js"></script><script src="assets/daily.js"></script><script src="assets/resume.js"></script>
+</body></html>

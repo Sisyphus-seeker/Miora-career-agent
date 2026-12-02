@@ -1,0 +1,9 @@
+Magic Resume 2.0.12, source provided by the user.
+Original author: Siyue / JOYCEQL. See LICENSE for original terms.
+Local integration: src/store/useResumeStore.ts (cache namespace, SQLite instead of directory sync), src/utils/fonts.ts and src/config/initialResumeData.ts (local paths), src/components/editor/Field.tsx (manual use of miora model profiles for polishing).
+Also modified: src/components/shared/SectionIcon.tsx (vector icons in miora).
+The miora editor shell, database adapter, validation and local exports are separate files under resume-ui/.
+Original source directory is unchanged. Original attribution and license retained.
+Also modified: src/utils/export.ts (retain download source until the browser accepts it).
+Also modified: src/utils/print.ts (reset the cloned preview height and await local print preparation).
+Also modified for miora: BasicPanel.tsx (local-only profile), RichEditor.tsx (accessible labels), PhotoSelector.tsx (accessible settings), PhotoConfigDrawer.tsx (local avatar assets and uploads).

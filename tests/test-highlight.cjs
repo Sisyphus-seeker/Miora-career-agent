@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const h = require('../interview_bank/assets/highlight.js');
+assert.deepEqual(h.edit('', '新增', [], true), [[0, 2]]);
+assert.deepEqual(h.edit('原答案', '原答案补充', [], true), [[3, 5]]);
+assert.deepEqual(h.edit('原答案', '原补充答案', [], true), [[1, 3]]);
+assert.deepEqual(h.edit('原答案', '原替换案', [], true), [[1, 3]]);
+assert.deepEqual(h.edit('原补充答案', '原答案', [[1, 3]], true), []);
+assert.deepEqual(h.edit('原答案补充', '答案补充', [[3, 5]], true), [[2, 4]]);
+assert.deepEqual(h.edit('aaa', 'aaaa', [], true, {start: 1, end: 1}), [[1, 2]]);
+assert.deepEqual(h.edit('原答案', '新增原答案', [], false), []);
+assert.deepEqual(h.edit('原😀案', '原😀案😊', [], true), [[4, 6]]);
+assert.equal(h.render('<script>绿</script>', [[8, 9]]), '&lt;script&gt;<span class="add">绿</span>&lt;/script&gt;');
+assert.deepEqual(h.legacy('空白后输入', 0), [[0, 5]]);
+assert.deepEqual(h.edit('原答案', '原答案', [], true, {start: 1, end: 2}), [[1, 2]]);
+console.log('12 highlight checks passed');

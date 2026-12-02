@@ -1,0 +1,90 @@
+:root {
+  color-scheme:light;
+  --bg:#f6f5f9; --paper:#fff; --ink:#28252e; --muted:#696471; --faint:#716b7a;
+  --line:#e8e4ed; --accent:#7554a5; --accent-hover:#62418e; --accent-wash:#eee8f7;
+  --surface:#faf9fc; --done:#24734f; --done-wash:#edf7f0; --error:#9c3825;
+  --c1:#6c63ad; --c2:#a66796; --c3:#428a85; --c4:#ac7b38; --c5:#69844d;
+  --sidebar-width:220px; --radius:24px; --shadow:0 8px 32px #30223d0b;
+  font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  font-size:15px; line-height:1.65;
+}
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; scroll-padding-top:24px; scroll-padding-bottom:160px; }
+body { margin:0; background:var(--bg); color:var(--ink); padding-bottom:180px; }
+button,input,textarea,select { font:inherit; }
+button,select,summary,input[type=checkbox] { cursor:pointer; }
+button { touch-action:manipulation; }
+button:disabled { cursor:default; opacity:.45; }
+a { color:var(--accent); }
+[hidden] { display:none !important; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+input,textarea { accent-color:var(--accent); }
+textarea::selection,input::selection { color:#fff; background:#2563eb; }
+.mi-icon { width:20px; height:20px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.skip-link { position:fixed; top:-80px; left:24px; padding:12px 20px; border-radius:12px; background:var(--ink); color:#fff; z-index:150; }
+.skip-link:focus { top:12px; }
+.app-sidebar { position:fixed; inset:0 auto 0 0; width:var(--sidebar-width); display:flex; flex-direction:column; padding:30px 16px 22px; z-index:30; background:var(--bg); }
+.brand { display:inline-flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; padding:0 14px; min-height:48px; }
+.brand-orb { display:inline-block; width:35px; height:35px; overflow:hidden; border-radius:50%; flex-shrink:0; background:#c3aed8; }
+.brand-orb img { width:100%; height:100%; object-fit:cover; transform:scale(1.55); }
+.wordmark { font-family:"Trebuchet MS","Segoe UI",sans-serif; font-size:32px; letter-spacing:-1.8px; font-weight:600; line-height:1; }
+.app-nav { display:grid; gap:7px; margin-top:44px; }
+.app-nav a,.sidebar-action { display:flex; align-items:center; gap:13px; min-height:46px; padding:11px 18px; border-radius:24px; color:var(--muted); text-decoration:none; font-size:14px; font-weight:500; border:0; background:none; text-align:left; }
+.app-nav a:hover,.sidebar-action:hover { background:#ebe8f0; color:var(--ink); }
+.app-nav a[aria-current=page] { background:#e6ddef; color:#604085; }
+.sidebar-bottom { display:grid; gap:6px; margin-top:auto; padding-top:32px; }
+.app-mobilebar { display:none; }
+.app-content,.miora-practice .sheet { margin-left:var(--sidebar-width); }
+.app-content { padding:30px 42px 36px; max-width:1660px; }
+.page-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:26px; }
+.page-heading h1 { font-size:20px; font-weight:500; margin:0; }
+.page-heading time { font-size:13px; color:var(--muted); }
+.btn,.agent-button,.icon-button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; border:1px solid var(--line); border-radius:22px; padding:9px 18px; background:var(--paper); color:var(--ink); text-decoration:none; font-size:13px; font-weight:500; }
+.btn:hover,.agent-button:hover,.icon-button:hover { background:var(--accent-wash); border-color:#ddd0ec; }
+.btn:active,.agent-button:active,.icon-button:active { background:#e1d7ef; }
+.btn.primary,.agent-button.primary { color:#fff; background:var(--accent); border-color:var(--accent); }
+.btn.primary:hover,.agent-button.primary:hover { background:var(--accent-hover); }
+.btn.ghost { background:transparent; }
+.icon-button { width:40px; padding:8px; flex-shrink:0; }
+.spacer { flex:1; }
+.subtle { color:var(--muted); font-size:13px; }
+.save-status { display:none; }
+.save-status[data-state=error],.save-status[data-state=offline],.save-status[data-state=success] { display:block; color:var(--error); background:#fff2ec; margin:16px 0; padding:12px 18px; border-radius:14px; font-size:13px; }
+.save-status[data-state=success] { color:var(--done); background:var(--done-wash); }
+.empty { margin:0; color:var(--muted); font-size:14px; }
+.empty-state { min-height:160px; display:grid; place-content:center; text-align:center; padding:26px; }
+.empty-state .mi-icon { width:30px; height:30px; margin:0 auto 14px; color:#94869f; }
+.empty-state p { margin:0; }
+.empty-state small { color:var(--muted); font-size:13px; margin-top:6px; }
+.mi-dialog { border:1px solid var(--line); border-radius:28px; color:var(--ink); background:var(--paper); padding:28px; width:480px; max-width:calc(100vw - 28px); max-height:calc(100dvh - 32px); overflow:auto; box-shadow:var(--shadow); }
+.mi-dialog::backdrop { background:#28203455; }
+.dialog-title { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; }
+.dialog-title h2 { font-size:22px; font-weight:500; margin:0; }
+.mi-dialog label { display:grid; gap:6px; color:var(--muted); font-size:13px; margin-top:16px; }
+.mi-dialog input,.mi-dialog textarea,.mi-dialog select { width:100%; padding:11px 13px; border:1px solid #cbc4d3; border-radius:12px; background:var(--paper); color:var(--ink); }
+.mi-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:26px; }
+.form-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.form-error { color:var(--error); font-size:13px; }
+.form-error:empty { display:none; }
+.sheet-foot { color:var(--muted); font-size:12px; padding:22px 0; }
+@media (max-width:1100px) { :root { --sidebar-width:190px; } .app-content { padding:24px; } .app-sidebar { padding-left:10px; padding-right:10px; } }
+@media (max-width:760px) {
+  :root { --sidebar-width:0px; }
+  body { padding-bottom:170px; }
+  .app-content { margin-left:0; padding:16px; }
+  .app-mobilebar { display:flex; position:sticky; top:0; z-index:25; align-items:center; height:64px; padding:10px 16px; background:var(--bg); gap:10px; }
+  .app-mobilebar .wordmark { font-size:26px; }
+  .app-mobilebar .brand { padding:0; }
+  .app-mobilebar .brand-orb { width:28px; height:28px; }
+  .app-sidebar { display:none; width:240px; z-index:90; padding:26px 16px; box-shadow:var(--shadow); }
+  body.nav-open .app-sidebar { display:flex; }
+  .nav-shade { position:fixed; inset:0; background:#28203455; z-index:85; }
+  .page-heading { margin:10px 0 20px; }
+  .page-heading h1 { font-size:18px; }
+  .page-heading time { font-size:12px; }
+  .btn,.agent-button,.icon-button { min-height:44px; }
+  .icon-button { width:44px; }
+  .mi-dialog { padding:22px; }
+}
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; animation:none !important; } }
+@media print { .app-sidebar,.app-mobilebar,.skip-link,.save-status,.nav-shade { display:none !important; } body { padding:0; background:#fff; } .app-content,.miora-practice .sheet { margin:0; max-width:none; } }

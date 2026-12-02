@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>miora · 每日十题 {{DATE}}</title>
+<link rel="icon" href="assets/miora-sphere.jpg">
+<link rel="stylesheet" href="assets/practice.css">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/agent.css">
+</head>
+<body class="miora-practice">
+<a class="skip-link" href="#questions">跳到题目</a>
+<main class="sheet" id="workspace-main">
+  <header class="sheet-head">
+    <div class="head-top">
+      <div>
+        <div class="issue">第 <strong>{{NUMBER}}</strong> 期 · {{DATE_LABEL}}</div>
+        <h1 class="head-title">今日十题</h1>
+        <p class="head-sub">先独立作答，再对照答案。对照后补写的文字会标绿。</p>
+      </div>
+    <nav class="issue-nav" aria-label="期号切换">
+        <a class="nav-lnk" id="prevIssue" href="#">← 上一期</a>
+        <select id="issueJump" aria-label="切换期数"></select>
+        <a class="nav-lnk" id="nextIssue" href="#">下一期 →</a>
+        <a class="nav-lnk" href="index.html#practice">全部期号</a>
+      </nav>
+    </div>
+    <div class="ticks" aria-hidden="true"><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span></div>
+    <div class="ticks-label" id="progress" aria-live="polite">已掌握 0 / 10</div>
+  </header>
+
+  <div class="toolbar">
+    <button class="linkbtn" id="expandAll">展开全部答案</button>
+    <button class="linkbtn" id="collapseAll">收起全部答案</button>
+    <button class="linkbtn" id="printBtn">打印本页</button>
+    <button class="linkbtn" id="redoAll" type="button">重新做本期</button>
+    <button class="linkbtn" id="reviewBtn" type="button" aria-expanded="false" aria-controls="review">历史作答（0）</button>
+  </div>
+
+  <section class="review" id="review" hidden>
+    <h2>历史作答</h2>
+    <p class="review-intro">历次作答保存在数据库中，文字和绿色标记一起保留。重做会先存档，再清空答题区并收起参考答案；每题从新一轮首次展开答案后开始标绿。</p>
+    <p class="review-stats" id="reviewStats"></p>
+    <div class="review-tools">
+      <input class="review-search" id="reviewSearch" type="search" placeholder="按题干或题库编号筛选…" aria-label="筛选复习记录">
+      <label class="review-only"><input type="checkbox" id="onlyCurrent">仅看本期</label>
+    </div>
+    <div class="rv-list" id="reviewList"></div>
+  </section>
+
+  <p class="save-status" id="saveStatus" role="status" aria-live="polite"></p>
+  <ol class="questions" id="questions"></ol>
+
+  <footer class="sheet-foot">
+    <details><summary>题库来源与作答说明</summary>
+    <p class="ids" id="idList"></p>
+    <p>{{REFERENCE_NOTE}} 同一轮内题目不重复。</p>
+    <p>作答自动保存。重做前的文字和绿色标记可在「历史作答」中查看。</p></details>
+  </footer>
+</main>
+
+<script>
+const DATA = {{DATA_JSON}};
+const SHEET_DATE = {{DATE_JSON}};
+</script>
+<script src="assets/highlight.js"></script>
+<script src="assets/storage.js"></script>
+<script src="assets/shell.js"></script>
+<script src="assets/practice.js"></script>
+<script src="assets/agent.js"></script>
+<script src="assets/daily.js"></script>
+</body>
+</html>
