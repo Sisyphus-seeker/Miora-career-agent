@@ -76,11 +76,14 @@
         parentMutationId: d.parentMutationId};
     }
     async init() {
-      let state = await api('state');
-      const legacy = legacyPayload(state);
-      if (legacy.drafts.length || legacy.attempts.length) {
-        await api('import', {method: 'POST', body: JSON.stringify(legacy)});
-        state = await api('state');
+      const topic = this.issue.startsWith('topic-');
+      let state = await api(topic ? 'study/sheet?id=' + encodeURIComponent(this.issue) : 'state');
+      if (!topic) {
+        const legacy = legacyPayload(state);
+        if (legacy.drafts.length || legacy.attempts.length) {
+          await api('import', {method: 'POST', body: JSON.stringify(legacy)});
+          state = await api('state');
+        }
       }
       this.state = state;
       for (const saved of state.drafts.filter(d => d.issue === this.issue)) {

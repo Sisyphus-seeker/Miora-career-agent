@@ -53,6 +53,8 @@ export function validateResume(value: unknown) {
     basic: Object.fromEntries(basicFields.map((field) => [field, string(basic[field])])),
     ...sections,
     skills: array(input.skills).map(string).filter(Boolean),
+    selfEvaluation: array(input.selfEvaluation).map(string).filter(Boolean),
+    unclassified: array(input.unclassified).map(string).filter(Boolean),
   };
   // A syntactically valid but empty JSON object is not a successful import.
   const hasValue = (value: unknown): boolean => typeof value === "string" ? !!value.trim()

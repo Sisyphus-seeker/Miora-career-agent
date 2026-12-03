@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from "../ui/tooltip";
 
-export function EditPanel() {
+export function EditPanel({actions,focusEntryId}: {actions?: React.ReactNode;focusEntryId?:string} = {}) {
   const { activeResume, updateMenuSections } = useResumeStore();
   if (!activeResume) return;
   const { activeSection = "", menuSections = [] } = activeResume || {};
@@ -31,11 +31,11 @@ export function EditPanel() {
         return <BasicPanel />;
 
       case "projects":
-        return <ProjectPanel />;
+        return <ProjectPanel focusEntryId={focusEntryId}/>;
       case "education":
         return <EducationPanel />;
       case "experience":
-        return <ExperiencePanel />;
+        return <ExperiencePanel focusEntryId={focusEntryId}/>;
       case "skills":
         return <SkillPanel />;
       case "selfEvaluation":
@@ -115,6 +115,7 @@ export function EditPanel() {
               </>
             )}
           </div>
+          {actions}
         </motion.div>
 
         <motion.div

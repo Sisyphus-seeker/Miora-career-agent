@@ -8,7 +8,7 @@ import ProjectItem from "./ProjectItem";
 import { Project } from "@/types/resume";
 import { generateUUID } from "@/utils/uuid";
 
-const ProjectPanel = () => {
+const ProjectPanel = ({focusEntryId}: {focusEntryId?:string}) => {
   const t = useTranslations("workbench.projectPanel");
   const { activeResume, updateProjects, updateProjectsBatch } =
     useResumeStore();
@@ -42,7 +42,7 @@ const ProjectPanel = () => {
         className="space-y-3"
       >
         {projects.map((project) => (
-          <ProjectItem key={project.id} project={project}></ProjectItem>
+          <ProjectItem key={project.id} project={project} openOnMount={focusEntryId===project.id}/>
         ))}
 
         <Button onClick={handleCreateProject} className="w-full">

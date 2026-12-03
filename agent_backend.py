@@ -174,12 +174,7 @@ class AgentData:
             db.execute('UPDATE agent_sessions SET updated_at=? WHERE id=?', (stamp(), session))
 
     def note(self, body):
-        content = body.get('content', '')
-        if not isinstance(content, str) or not content.strip() or len(content) > 100000:
-            raise ValueError('笔记不能为空，且最多 100000 字符')
-        with self.store.connect() as db:
-            db.execute('INSERT INTO agent_notes VALUES(?,?,?,?,?)', (str(uuid.uuid4()), body.get('issue'), body.get('questionId'), content, stamp()))
-        return {'ok': True}
+        return {'ok': True, 'note': self.store.study.save_note(body, legacy=True)}
 
     def export(self):
         with self.store.connect() as db:
@@ -212,7 +207,13 @@ class AgentData:
                     raise ValueError('消息所属会话不存在，导入未完成')
                 db.execute('INSERT OR IGNORE INTO agent_messages VALUES(?,?,?,?,?,?)', (row['id'], row['session_id'], row['role'], row['content'], encoded(row.get('meta', {})), str(row.get('created_at') or stamp())))
             for row in notes:
-                db.execute('INSERT OR IGNORE INTO agent_notes VALUES(?,?,?,?,?)', (row['id'], row.get('issue'), row.get('qid'), row['content'], str(row.get('created_at') or stamp())))
+                revision = row.get('revision', 1)
+                if (type(revision) is not int or not 1 <= revision < 2**53
+                        or not isinstance(row.get('title', ''), str) or not isinstance(row.get('updated_at', ''), str)):
+                    raise ValueError('笔记版本或标题格式错误')
+                db.execute('''INSERT OR IGNORE INTO agent_notes(id,issue,qid,content,created_at,title,revision,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?)''', (row['id'], row.get('issue'), row.get('qid'), row['content'],
+                    str(row.get('created_at') or stamp()), row.get('title', '')[:160], revision, row.get('updated_at', '')))
         return {'ok': True}
 
 
@@ -241,7 +242,8 @@ class AgentManager:
                 raise ValueError('Agent 需要 Node.js 22.18+，请安装后重新启动项目')
             env = {**os.environ, 'DAILY10_AGENT_TOKEN': self.token,
                    'DAILY10_CORE_URL': 'http://127.0.0.1:%s' % self.server.server_port}
-            self.process = subprocess.Popen([executable, str(ROOT / 'agent/service.ts')], env=env,
+            # Use Windows' trusted roots as well as Node's bundled roots. Keep TLS verification enabled.
+            self.process = subprocess.Popen([executable, '--use-system-ca', str(ROOT / 'agent/service.ts')], env=env,
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             result = []
@@ -316,12 +318,13 @@ class AgentManager:
         if name == 'get_question':
             target = str(args.get('id') or qid or '')
             match = next((q for q in self.bank if q['id'] == target), None)
-            if not match:
+            current = self.server.store.question(issue, target)
+            if not match and not current:
                 return {'error': '未找到题目'}
-            result = {k: v for k, v in match.items() if k != 'answer'}
-            if not hint:
+            result = ({k: v for k, v in match.items() if k != 'answer'} if match else
+                      {k: current[k] for k in ('id', 'q', 'chapter')})
+            if not hint and match:
                 result['answer'] = match.get('answer', '')[:5000]
-            current = self.server.store.catalog.question(issue, target)
             if current:
                 result['focus'] = current['focus']
                 if not hint:
@@ -336,7 +339,7 @@ class AgentManager:
                     'notice': '应用从本地题库自动选题，不调用模型生成题目；已发布的期次不会覆盖。'}
         if name == 'read_practice':
             target = str(args.get('id') or qid or '')
-            state = self.server.store.state()
+            state = self.server.store.state(include_topics=True, scope=issue or None)
             drafts = [d for d in state['drafts'] if (not issue or d['issue'] == issue) and (not target or d['id'] == target)]
             if not include_history:
                 drafts = [d for d in drafts if issue and d['id'] == qid]
@@ -355,7 +358,7 @@ class AgentManager:
         if not isinstance(text, str) or not text.strip() or len(text) > 12000:
             raise ValueError('请输入问题，最多 12000 字符')
         issue, qid = body.get('issue'), body.get('questionId')
-        current = self.server.store.catalog.question(issue, qid) if qid else None
+        current = self.server.store.question(issue, qid) if qid else None
         if qid and not current:
             raise ValueError('题目上下文不存在')
         profile = self.data.profile()
@@ -365,7 +368,7 @@ class AgentManager:
         context['mode'] = 'hint' if qid and body.get('mode') == 'hint' else 'explain'
         context['question'] = (current or {}).get('q', '')
         if qid:
-            draft = next((d for d in self.server.store.state()['drafts'] if d['issue'] == issue and d['id'] == qid), None)
+            draft = self.server.store.saved_draft(issue, qid)
             context['currentDraft'] = draft['text'][:12000] if draft else ''
         if not context['includeHistory']:
             context['historyPolicy'] = '未授权跨题作答与历史；只能读取当前题当前草稿'
@@ -489,6 +492,11 @@ class AgentManager:
                 payload['fields'].append({'id': field['id'], 'text': field['text']})
             if sum(len(field['text']) for field in payload['fields']) > 60000:
                 raise ValueError('校对正文最多 60,000 字')
+        elif task == 'import_text':
+            text = data.get('text')
+            if not isinstance(text, str) or not 1 <= len(text.strip()) <= 60_000:
+                raise ValueError('简历识别支持 60,000 字以内的正文')
+            payload = {'text': text}
         elif task == 'pdf':
             images = data.get('images')
             if not isinstance(images, list) or not 1 <= len(images) <= 10:
@@ -497,19 +505,72 @@ class AgentManager:
                    for image in images) or sum(map(len, images)) > 15_000_000:
                 raise ValueError('PDF 页图格式或大小不符合要求')
             payload = {'images': images}
+            image_pages = data.get('imagePages')
+            if image_pages is not None:
+                if (not isinstance(image_pages, list) or len(image_pages) != len(images)
+                        or any(type(page) is not int or not 1 <= page <= 20 for page in image_pages)
+                        or image_pages != sorted(set(image_pages))):
+                    raise ValueError('PDF 页码格式不正确')
+                text = data.get('text', '')
+                if not isinstance(text, str) or len(text) > 60_000:
+                    raise ValueError('简历识别支持 60,000 字以内的正文')
+                payload.update(imagePages=image_pages, text=text)
         else:
             raise ValueError('未知的简历任务')
 
-        profile = self.data.profile(profile_id)
+        return self.stream_assist(handler, '/resume-assist', request_id, self.data.profile(profile_id),
+                                  task, payload, '简历')
+
+    def job_assist(self, handler, body):
+        from job_applications import CAPABILITY
+
+        request_id, task = body.get('requestId'), body.get('task')
+        if not isinstance(request_id, str) or not re.fullmatch(r'job-[0-9a-f-]{36}', request_id):
+            raise ValueError('岗位任务请求标识无效')
+        if task not in ('optimize', 'greeting'):
+            raise ValueError('未知的岗位任务')
+        payload = self.server.store.jobs.context(body.get('id'), body.get('revision'), body.get('resume'),
+                                                  task, body.get('facts', ''),
+                                                  editor=task == 'optimize' and body.get('editor') is True)
+        payload['capability'] = CAPABILITY if task == 'optimize' else 'job-application.greeting@1'
+        return self.stream_assist(handler, '/job-assist', request_id, self.data.profile(), task, payload, '岗位')
+
+    def study_assist(self, handler, body):
+        from study_backend import DIFFICULTIES, field
+        request_id, task = body.get('id'), body.get('task')
+        if not isinstance(request_id, str) or not re.fullmatch(r'study-[0-9a-f-]{36}', request_id):
+            raise ValueError('学习任务请求标识无效')
+        if task == 'ask':
+            query = field(body.get('query'), 600, '资料问题')
+            options = {}
+        elif task == 'generate':
+            query = body.get('query', '')
+            if not isinstance(query, str) or len(query) > 240:
+                raise ValueError('出题主题最多 240 字')
+            query = query.strip()
+            count, difficulty = body.get('count'), body.get('difficulty')
+            if type(count) is not int or not 1 <= count <= 10 or not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
+                raise ValueError('请选择有效的难度和题量')
+            options = {'count': count, 'difficulty': difficulty}
+        else:
+            raise ValueError('未知的学习任务')
+        parts = self.server.store.study.context(body.get('sources'), query)
+        if not parts:
+            return handler.respond({'error': '所选资料中没有找到相关内容，请换一个关键词或选择更多相关资料。'}, 422)
+        profile = self.data.profile()
+        return self.stream_assist(handler, '/study-assist', request_id, profile, task,
+                                  {'query': query, 'parts': parts, **options}, '学习')
+
+    def stream_assist(self, handler, path, request_id, profile, task, payload, label):
         try:
-            connection, response = self.request('/resume-assist', {
+            connection, response = self.request(path, {
                 'id': request_id, 'profile': profile, 'task': task, 'input': payload
             })
         except OSError:
-            return handler.respond({'error': '简历模型服务暂时无法连接，请稍后重试。'}, 502)
+            return handler.respond({'error': f'{label}模型服务暂时无法连接，请稍后重试。'}, 502)
         try:
             if response.status != 200:
-                return handler.respond({'error': '简历模型任务未能开始，请重试。'}, 502)
+                return handler.respond({'error': f'{label}模型任务未能开始，请重试。'}, 502)
             handler.send_response(200)
             handler.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
             handler.send_header('Cache-Control', 'no-store')
@@ -518,6 +579,15 @@ class AgentManager:
                 line = response.readline(12_100_000)
                 if not line:
                     break
+                if path == '/job-assist':
+                    event = json.loads(line)
+                    if event.get('type') == 'diagnostic':
+                        usage = event.get('usage', {})
+                        handler.log_message('job model request=%s capability=%s ms=%d code=%s input=%s output=%s rejected=%s issue=%s',
+                                            request_id, payload['capability'], event['elapsedMs'], event['code'],
+                                            usage.get('input', '-'), usage.get('output', '-'),
+                                            encoded(event.get('rejected', {})), event.get('issue', '-'))
+                        continue
                 handler.wfile.write(line)
                 handler.wfile.flush()
         except OSError:

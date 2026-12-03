@@ -10,7 +10,10 @@ import {useAutoOnePage} from '@/hooks/useAutoOnePage';
 import {filledTemplateResume, hasFilledTemplateResume, templateExample} from '@/utils/templateExamples';
 import type {ResumeData} from '@/types/resume';
 import {ResumeStylesPanel} from './ResumeStylesPanel';
+import {ResumeMaterialDialog,ResumeMaterialSources,useMaterialCollection,useMaterialProgress,type MaterialPanel} from './ResumeMaterials';
+import {activeMaterialReferences,isMaterialKind,type MaterialKind} from './resume-materials';
 import {store} from './sync';
+import {ResumeAnnotations, type ResumeReview} from './ResumeAnnotations';
 
 const tabs = [
   {id:'style',label:'模块与样式',mobileLabel:'样式',Icon:Settings2},
@@ -26,7 +29,9 @@ function subscribeToWidth(callback: ()=>void) {
 }
 const narrowSnapshot = ()=>matchMedia(narrowQuery).matches;
 
-function Preview({resume,onSelect}: {resume:ResumeData; onSelect:(id:string)=>void}) {
+export function Preview({resume,onSelect,review}: {
+  resume:ResumeData; onSelect?:(id:string)=>void; review?:ResumeReview;
+}) {
   const paper = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [scale,setScale] = useState(.62);
@@ -40,20 +45,23 @@ function Preview({resume,onSelect}: {resume:ResumeData; onSelect:(id:string)=>vo
   const autoOnePage = !!resume.globalSettings.autoOnePage;
   const layout = useAutoOnePage({contentRef:paper,content:actual,pagePadding,enabled:autoOnePage});
   const guideCount = Math.min(20,layout.pageCount-1);
+  const sideSpace = review ? 58 : 32;
 
   useEffect(()=>{void preloadFontFamily(font).catch(()=>{});},[font]);
   useEffect(()=>{
     const node = frame.current!;
-    const observer = new ResizeObserver(()=>setScale(Math.max(.06,Math.min(1,(node.clientWidth-32)/794))));
+    const fit = ()=>setScale(Math.max(.06,Math.min(1,(node.clientWidth-sideSpace)/794)));
+    const observer = new ResizeObserver(fit);
+    fit();
     observer.observe(node);
     return ()=>observer.disconnect();
-  },[]);
+  },[sideSpace]);
 
   const selectFromPaper = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest('a') || window.getSelection()?.isCollapsed === false) return;
     const id = target.closest<HTMLElement>('[data-resume-section-id]')?.dataset.resumeSectionId;
-    if (id && resume.menuSections.some(section=>section.id === id)) onSelect(id);
+    if (id && resume.menuSections.some(section=>section.id === id)) onSelect?.(id);
   };
 
   return <div className="preview-scroll" ref={frame} data-testid="resume-preview-pane">
@@ -88,15 +96,20 @@ function Preview({resume,onSelect}: {resume:ResumeData; onSelect:(id:string)=>vo
           </div>
         )}
       </div>
+      {review && <ResumeAnnotations review={review} paper={paper} viewport={frame} scale={scale}/>}
     </div>
     {!showExample && layout.cannotFit && <p className="layout-note">内容较多，预览和导出会保留多页。</p>}
   </div>;
 }
 
-export function ResumeWorkbench({resume,jump}: {resume:ResumeData; jump?:{id:string}}) {
+export function ResumeWorkbench({resume,jump}: {
+  resume:ResumeData; jump?:{id:string};
+}) {
   const narrow = useSyncExternalStore(subscribeToWidth,narrowSnapshot);
   const [tab,setTab] = useState<Tab>('edit');
   const [hidden,setHidden] = useState<Tab[]>([]);
+  const [materialPanel,setMaterialPanel] = useState<MaterialPanel>();
+  const [sourceKind,setSourceKind] = useState<MaterialKind>();
   const style = useRef<ImperativePanelHandle>(null);
   const edit = useRef<ImperativePanelHandle>(null);
   const preview = useRef<ImperativePanelHandle>(null);
@@ -132,6 +145,16 @@ export function ResumeWorkbench({resume,jump}: {resume:ResumeData; jump?:{id:str
     if (jump && resume.menuSections.some(section=>section.id === jump.id)) selectSection(jump.id);
   },[jump]);
 
+  const section = resume.activeSection;
+  const materialKind = isMaterialKind(section) ? section : undefined;
+  const collection = useMaterialCollection();
+  const progress = useMaterialProgress(resume,materialKind,collection.items);
+  const allSaved = !!collection.items && progress.total > 0 && !progress.pending.length;
+  const checkingMaterials = progress.checking || (!collection.items && !collection.error);
+  function openMaterials(panel:MaterialPanel) {
+    if (collection.items) collection.clearFeedback();
+    setMaterialPanel(panel);
+  }
   const editing = <div className="edit-pane workbench-column">
     {narrow && <div className="resume-section-strip" aria-label="内容模块">
       {[...resume.menuSections].sort((a,b)=>a.order-b.order).map(section=>
@@ -139,7 +162,15 @@ export function ResumeWorkbench({resume,jump}: {resume:ResumeData; jump?:{id:str
           onClick={()=>selectSection(section.id)}>{section.title}{!section.enabled && ' · 隐藏'}</button>
       )}
     </div>}
-    <EditPanel key={String(!!resume.templateExamples)}/>
+    <EditPanel key={String(!!resume.templateExamples)} actions={materialKind &&
+      <div className="toolbar material-editor-actions">
+        <button onClick={()=>openMaterials({mode:'pick',kind:materialKind})}>从素材库选</button>
+        <button type="button" disabled={allSaved || checkingMaterials} onClick={()=>openMaterials({mode:'save',kind:materialKind})}>
+          {checkingMaterials ? '正在核对素材…' : allSaved ? '已存为素材' : '存为素材'}
+        </button>
+        {activeMaterialReferences(resume,materialKind).length > 0 &&
+          <button type="button" onClick={()=>setSourceKind(materialKind)}>查看素材来源</button>}
+      </div>}/>
   </div>;
   const stylePane = <ResumeStylesPanel resume={resume} onSelect={selectSection}/>;
   const paper = <Preview resume={resume} onSelect={selectSection}/>;
@@ -175,5 +206,8 @@ export function ResumeWorkbench({resume,jump}: {resume:ResumeData; jump?:{id:str
         </Panel>
       </PanelGroup>
     </div>}
+    {materialPanel && <ResumeMaterialDialog panel={materialPanel} resume={resume} collection={collection} progress={progress}
+      close={()=>setMaterialPanel(undefined)}/>}
+    {sourceKind && <ResumeMaterialSources resume={resume} kind={sourceKind} collection={collection} close={()=>setSourceKind(undefined)}/>}
   </section>;
 }

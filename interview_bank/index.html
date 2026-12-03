@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>miora · 我的一天</title><link rel="icon" href="assets/miora-sphere.jpg">
-<link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/home.css"><link rel="stylesheet" href="assets/agent.css"></head>
+<link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/home.css"><link rel="stylesheet" href="assets/agent.css"><link rel="stylesheet" href="assets/study.css"><link rel="stylesheet" href="assets/study-markdown.css"><link rel="stylesheet" href="assets/jobs.css"></head>
 <body><a class="skip-link" href="#workspace">跳到主要内容</a>
 <main class="app-content" id="workspace" tabindex="-1">
 <header class="page-heading"><button id="resume-nav-toggle" class="icon-button" type="button" aria-controls="app-sidebar" aria-expanded="true" aria-label="收起左侧导航" hidden></button><h1 id="view-title">我的一天</h1><time id="current-date"></time></header>
@@ -21,17 +21,81 @@
       <div id="todo-list" class="todo-list"></div><details class="completed-todos" id="completed-todos"><summary id="completed-summary">已完成</summary><div id="completed-list"></div></details>
     </section>
   </div>
-  <a class="practice-nudge" id="home-daily-open" href="index.html#practice"><span class="nudge-icon">✧</span><div><strong>给自己十道题的时间</strong><p>每天一点积累，让下一次面试更从容。</p></div><span class="nudge-action">今日十题 <span aria-hidden="true">↗</span></span></a>
+  <a class="practice-nudge" id="home-daily-open" href="index.html#study/practice"><span class="nudge-icon">✧</span><div><strong>今日十题</strong><p id="home-daily-progress">打开学习准备</p></div><span class="nudge-action" id="home-daily-action">查看练习</span></a>
 </section>
 <section data-view="resume" hidden aria-label="我的简历"><p id="resume-loading" class="subtle" role="status">正在打开简历…</p><iframe id="resume-frame" title="miora 简历编辑器" allow="clipboard-write"></iframe></section>
-<section data-view="practice" hidden aria-label="每日十题">
-  <div class="section-intro"><h2>每天十题，稳步向前。</h2><p>先写下自己的理解，再用参考答案和 miora 补全思路。</p></div>
-  <section class="daily-home"><div><h3>今天的练习</h3><p id="daily-status" role="status" aria-live="polite"></p></div><div class="daily-actions"><button class="btn ghost" id="daily-check" type="button">检查更新</button><a class="btn primary" id="daily-open" hidden>开始今日十题</a></div></section>
-  <div class="issue-toolbar"><h3>全部期次</h3><div><select id="jumpSel" aria-label="选择练习期次"></select><button class="btn" id="openBtn" type="button">打开练习</button></div></div><div class="cards" id="cards"></div>
+<section data-view="jobs" id="job-workspace" hidden aria-label="岗位投递">
+  <div id="job-content"></div>
+  <dialog class="jobs-preview" aria-label="投递简历预览">
+    <div class="jobs-preview-top"><button class="btn" type="button" data-job-action="close-preview">关闭预览</button></div>
+    <iframe title="投递简历预览"></iframe>
+  </dialog>
 </section>
-<section data-view="history" hidden aria-label="作答记录"><div class="section-intro"><h2>每一次思考，都有迹可循。</h2><p>重新作答前的内容会保留在这里，随时回看自己的进步。</p></div><div class="stats" id="stats"></div><h3 class="section-label">最近作答</h3><div class="timeline" id="timeline"></div></section>
-<section data-view="notes" hidden aria-label="学习笔记"><div class="section-intro"><h2>把理解，留在这里。</h2><p>与 miora 对话后，点击“保存为学习笔记”收好值得回看的内容。</p></div><div id="workspace-notes" class="workspace-notes"></div></section>
-<section data-view="backup" hidden aria-label="数据备份"><div class="section-intro"><h2>为你的积累，留一份备份。</h2><p>包括简历、作答与历史、练习期次、日程、待办、对话和学习笔记。模型密钥不会导出。</p></div><div class="backup-panel panel"><div><h3>导出全部记录</h3><p>下载一份备份，方便迁移或恢复。</p><button class="btn primary" id="exportBtn" type="button">导出备份</button></div><hr><div><h3>从备份恢复</h3><p>合并新记录，保留当前已有内容。</p><label class="btn" for="importFile">选择备份文件</label><input type="file" class="file-input" id="importFile" accept=".json,application/json"></div></div></section>
+<section data-view="study" class="study-workspace" hidden aria-label="学习准备">
+  <nav class="study-tabs" role="tablist" aria-label="学习准备">
+    <button id="study-tab-practice" role="tab" type="button" aria-controls="study-practice" aria-selected="true" data-study-tab="practice">练习</button>
+    <button id="study-tab-review" role="tab" type="button" aria-controls="study-review" aria-selected="false" tabindex="-1" data-study-tab="review">复盘</button>
+    <button id="study-tab-notes" role="tab" type="button" aria-controls="study-notes" aria-selected="false" tabindex="-1" data-study-tab="notes">学习笔记</button>
+    <button id="study-tab-knowledge" role="tab" type="button" aria-controls="study-knowledge" aria-selected="false" tabindex="-1" data-study-tab="knowledge">知识库</button>
+  </nav>
+  <div class="study-panel">
+    <section id="study-practice" role="tabpanel" tabindex="0" aria-labelledby="study-tab-practice">
+      <div class="study-today">
+        <div><h2>今日十题</h2><p id="daily-status" role="status">正在查看今天的练习…</p><div id="daily-progress-wrap" class="study-progress-wrap" hidden><progress id="daily-progress" aria-label="今日作答进度"></progress><span id="daily-progress-text"></span></div></div>
+        <div class="study-actions"><button class="btn ghost" id="daily-check" type="button" hidden>重试</button><a class="btn primary" id="daily-open" hidden>开始练习</a></div>
+      </div>
+      <section class="study-section"><header class="study-heading"><h2>专题练习</h2><a class="btn" href="#study/knowledge">从知识库出题</a></header><div id="study-topics" class="study-rows"></div></section>
+      <section class="study-section"><header class="study-heading"><h2>往期练习</h2></header><div id="study-past" class="study-rows"></div></section>
+    </section>
+    <section id="study-review" role="tabpanel" tabindex="0" aria-labelledby="study-tab-review" hidden>
+      <form id="study-review-filter" class="study-toolbar" role="search">
+        <input name="q" type="search" placeholder="搜索题干或题号" aria-label="搜索题干或题号" maxlength="300">
+        <select name="kind" aria-label="练习来源"><option value="">全部来源</option><option value="daily">每日十题</option><option value="topic">专题练习</option></select>
+        <select name="chapter" aria-label="章节或专题"><option value="">全部章节与专题</option></select>
+        <label class="study-check"><input type="checkbox" name="mastered" value="1">只看已掌握</label>
+        <details class="study-dates"><summary>日期</summary><div><label>开始日期<input type="date" name="after"></label><label>结束日期<input type="date" name="before"></label></div></details>
+      </form>
+      <div id="study-review-results" class="study-rows" aria-busy="false"></div><div id="study-review-pages"></div>
+    </section>
+    <section id="study-notes" role="tabpanel" tabindex="0" aria-labelledby="study-tab-notes" hidden>
+      <header class="study-toolbar"><input id="study-notes-search" type="search" placeholder="搜索笔记标题或正文" aria-label="搜索笔记" maxlength="300"><button id="study-note-new" class="btn primary" type="button">＋ 新建笔记</button></header>
+      <p id="study-note-scope" class="subtle" hidden>正在查看这一题的笔记 · <a href="#study/notes">查看全部笔记</a></p>
+      <div class="study-split">
+        <div><div id="study-notes-list" class="study-rows"></div><div id="study-notes-pages"></div></div>
+        <div id="study-note-detail" class="study-detail"><p class="study-empty">选择笔记，或新建一条笔记。</p></div>
+      </div>
+    </section>
+    <section id="study-knowledge" role="tabpanel" tabindex="0" aria-labelledby="study-tab-knowledge" hidden>
+      <div id="study-knowledge-toolbar">
+      <header class="study-toolbar">
+        <input id="study-source-search" type="search" placeholder="搜索资料标题或正文" aria-label="搜索知识库" maxlength="300">
+        <select id="study-source-kind" aria-label="资料来源"><option value="">全部资料</option><option value="file">上传文件</option><option value="note">学习笔记</option></select>
+        <button id="study-upload" class="btn primary" type="button">＋ 上传资料</button>
+        <input id="study-files" type="file" accept=".pdf,.docx,.md,.markdown,.txt" multiple hidden>
+      </header>
+      <div class="study-toolbar study-folder-toolbar">
+        <label for="study-folder-filter">文件夹</label>
+        <select id="study-folder-filter"><option value="">全部文件夹</option><option value="unfiled">未分类</option></select>
+        <button id="study-folder-new" class="btn" type="button">＋ 新建文件夹</button>
+        <button id="study-folder-rename" class="btn ghost" type="button" hidden>重命名</button>
+        <span class="subtle study-upload-destination" id="study-upload-destination">上传位置：未分类</span>
+      </div>
+      <div class="study-source-controls">
+        <span id="study-selection" class="subtle">可勾选资料用于问答或出题</span>
+        <div class="study-actions"><button class="btn ghost" id="study-clear-sources" type="button" hidden>清空选择</button><button class="btn" id="study-ask" type="button" disabled>基于资料提问</button><button class="btn" id="study-generate" type="button" disabled>生成面试题</button></div>
+      </div>
+      </div>
+      <a id="study-source-back" class="btn ghost study-source-back" href="#study/knowledge" hidden>← 返回知识库</a>
+      <p id="study-upload-status" class="study-status" role="status"></p>
+      <div id="study-knowledge-gallery">
+        <div id="study-source-list" class="study-source-grid" aria-label="知识库资料"></div>
+        <div id="study-source-pages"></div>
+      </div>
+      <div id="study-source-detail" class="study-source-detail" hidden></div>
+    </section>
+  </div>
+</section>
+<section data-view="backup" hidden aria-label="数据备份"><div class="section-intro"><h2>为你的积累，留一份备份。</h2><p>包括简历、练习与作答、学习笔记、知识库、日程、待办和对话。模型密钥不会导出。</p></div><div class="backup-panel panel"><div><h3>导出全部记录</h3><p>下载一份备份，方便迁移或恢复。</p><button class="btn primary" id="exportBtn" type="button">导出备份</button></div><hr><div><h3>从备份恢复</h3><p>合并新记录，保留当前已有内容。</p><label class="btn" for="importFile">选择备份文件</label><input type="file" class="file-input" id="importFile" accept=".json,application/json"></div></div></section>
 </main>
 <aside id="agent-home"></aside>
 <dialog class="mi-dialog" id="planner-dialog" aria-labelledby="planner-dialog-title"><form id="planner-form"><div class="dialog-title"><h2 id="planner-dialog-title">新建日程</h2><button class="icon-button" type="button" data-close aria-label="关闭编辑">×</button></div>
@@ -39,5 +103,5 @@
 <div class="form-row" id="event-times"><label>开始时间<input name="start" type="time"></label><label>结束时间<input name="end" type="time"></label></div><p class="subtle" id="all-day-hint">时间留空表示全天安排。</p>
 <label id="event-location">地点或会议链接<input name="location" maxlength="500" autocomplete="off"></label><label>备注<textarea name="notes" rows="3" maxlength="10000"></textarea></label>
 <p class="form-error" id="planner-form-error" role="alert"></p><footer><button class="btn danger" id="delete-planner" type="button" hidden>删除</button><span class="spacer"></span><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="submit">保存</button></footer></form></dialog>
-<script src="assets/highlight.js"></script><script src="assets/storage.js"></script><script src="assets/shell.js"></script><script src="assets/home.js"></script><script src="assets/planner.js"></script><script src="assets/agent.js"></script><script src="assets/daily.js"></script><script src="assets/resume.js"></script>
+<script src="assets/highlight.js"></script><script src="assets/markdown-parser.js"></script><script src="assets/study-markdown.js"></script><script src="assets/storage.js"></script><script src="assets/shell.js"></script><script src="assets/home.js"></script><script src="assets/planner.js"></script><script src="assets/agent.js"></script><script src="assets/study-links.js"></script><script src="assets/study.js"></script><script src="assets/knowledge.js"></script><script src="assets/daily.js"></script><script src="assets/resume.js"></script><script src="assets/jobs.js"></script>
 </body></html>

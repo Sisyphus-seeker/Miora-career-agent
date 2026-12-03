@@ -49,15 +49,7 @@
   const scope = () => questionId ? 'question:' + issue + ':' + questionId : issue ? 'issue:' + issue : 'global';
   const activeProfile = () => settings.profiles.find(p => p.id === settings.activeProfileId);
   function safeUrl(value) {try {const u = new URL(value);return ['http:','https:'].includes(u.protocol) && !u.username && !u.password ? u.href : '';}catch{return '';}}
-  function prose(text) {
-    return String(text).split(/(```[\s\S]*?```)/g).map(part => {
-      if (part.startsWith('```')) return '<pre><code>' + escape(part.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')) + '</code></pre>';
-      return escape(part).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, address) => {
-        const decoded = address.replace(/&amp;/g,'&'); const url = safeUrl(decoded);
-        return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
-      }).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/^#{1,4}\s+(.+)$/gm,'<strong>$1</strong>');
-    }).join('');
-  }
+  function prose(text,copyBlocks) {return StudyMarkdown.render(String(text),{copyBlocks});}
   function contextLabel() {
     const q = questionId && document.querySelector(`.q[data-id="${CSS.escape(questionId)}"] .q-title`);
     find('context').textContent = questionId ? (q?.textContent || '') : '';
@@ -72,7 +64,7 @@
     }
     area.innerHTML = messages.map((m, i) => {
       const meta = m.meta || {}, sources = meta.sources || [];
-      return `<article class="agent-message ${m.role}"><div class="agent-message-label">${m.role === 'user' ? '你' : '学习 Agent'}</div><div class="agent-prose">${m.role === 'user' ? escape(m.content) : prose(m.content)}</div>` +
+      return `<article class="agent-message ${m.role}"><div class="agent-message-label">${m.role === 'user' ? '你' : '学习 Agent'}</div><div class="agent-prose${m.role === 'assistant' ? ' study-markdown' : ''}">${m.role === 'user' ? escape(m.content) : prose(m.content,!m.pending)}</div>` +
         (meta.error ? `<div class="agent-error">${escape(meta.error)}</div>` : '') +
         (sources.length ? `<div class="agent-sources"><strong>服务商返回的网络来源</strong>${sources.filter(s => safeUrl(s.url)).map(s => `<a href="${escape(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escape(s.title || s.url)}</a>`).join('')}</div>` : '') +
         (meta.sourceWarning ? `<p class="agent-status">${escape(meta.sourceWarning)}</p>` : '') +
@@ -121,7 +113,7 @@
         if (!raw.trim()) return;
         const event = JSON.parse(raw);
         if (event.type === 'start') {sessionId = event.sessionId;runId = event.runId;}
-        if (event.type === 'status') current.meta.trace.push(event);
+        if (event.type === 'status') {current.meta.trace.push(event);status(event.text,'progress');}
         if (event.type === 'tool') current.meta.trace.push(event);
         if (event.type === 'delta') {current.content += event.text;renderMessages();}
         if (event.type === 'sources') {current.meta.sources = event.sources;current.meta.sourceWarning = event.warning;renderMessages();}
@@ -187,13 +179,15 @@
         notesMode = !notesMode;
         if (!notesMode) return renderMessages();
         const notes = await S.api('agent/notes?question=' + encodeURIComponent(questionId));
-        find('messages').innerHTML = '<div class="agent-notes"><h3>最近学习笔记</h3>' + (notes.length ? notes.map(n => `<details class="agent-note"><summary>${escape(new Date(n.created_at).toLocaleString('zh-CN'))} · ${escape(n.qid || '全局')}</summary><pre>${escape(n.content)}</pre></details>`).join('') : '<p>还没有笔记。讲解完成后可点击“保存为学习笔记”。</p>') + '</div>';
+        find('messages').innerHTML = '<div class="agent-notes"><h3>最近学习笔记</h3>' + (notes.length ? notes.map(n => `<details class="agent-note"><summary>${escape(new Date(n.created_at).toLocaleString('zh-CN'))} · ${escape(n.qid || '全局')}</summary><div class="study-markdown">${StudyMarkdown.render(n.content,{copyBlocks:true})}</div></details>`).join('') : '<p>还没有笔记。讲解完成后可点击“保存为学习笔记”。</p>') + '</div>';
       }
       if (button.dataset.prompt) {find('input').value = button.dataset.prompt;if (button.dataset.prompt.includes('历史作答')) find('history').checked = true;find('input').focus();}
-      if (button.dataset.copy != null) {await navigator.clipboard.writeText(messages[Number(button.dataset.copy)].content);status('已复制讲解','action');}
+      if (button.dataset.copy != null) {await StudyMarkdown.copyText(messages[Number(button.dataset.copy)].content);status('已复制讲解','action');}
       if (button.dataset.note != null) {
-        await S.api('agent/notes',{method:'POST',body:JSON.stringify({issue,questionId,content:messages[Number(button.dataset.note)].content})});
+        const reply = messages[Number(button.dataset.note)];
+        await S.api('agent/notes',{method:'POST',body:JSON.stringify({issue,questionId,content:reply.content})});
         status('已保存为学习笔记','action');
+        window.dispatchEvent(new Event('miora-note-saved'));
       }
     } catch (error) {status(error.message);}
   });

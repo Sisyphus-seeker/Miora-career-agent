@@ -67,6 +67,9 @@ export function proofFields(resume:ResumeData) {
 }
 
 export function changeProofField(doc:ResumeData,field:ProofField,currentValue:string,issue:ProofIssue) {
+  if (!doc.menuSections.some(section=>section.id === field.section && section.enabled) || field.target(doc)?.visible === false) {
+    throw new Error('该条目已隐藏或移除，请重新校对后再应用。');
+  }
   if (field.target(doc)?.[field.key] !== currentValue) throw new Error('该字段已修改，请重新校对后再应用。');
   const start = currentValue.indexOf(issue.original);
   let replacement:string;

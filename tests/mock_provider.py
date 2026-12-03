@@ -16,6 +16,10 @@ class MockProvider(BaseHTTPRequestHandler):
         response_mode = self.path.endswith('/responses')
         if model == 'mock-auth':
             self.send_response(401); self.end_headers(); self.wfile.write(b'{"error":{"message":"bad key"}}'); return
+        if model.startswith('mock-http-'):
+            self.send_response(int(model.removeprefix('mock-http-'))); self.end_headers()
+            self.wfile.write(json.dumps({'error': {'message': 'JSON test-secret-never-real private upstream detail'}}).encode())
+            return
         tools = body.get('tools', [])
         if model == 'mock-no-tools' and tools:
             self.send_response(400); self.end_headers(); self.wfile.write(b'{"error":{"message":"tools not supported"}}'); return
@@ -32,10 +36,59 @@ class MockProvider(BaseHTTPRequestHandler):
         probe = next((t.get('name') or t.get('function', {}).get('name') for t in tools
                       if (t.get('name') or t.get('function', {}).get('name')) == 'capability_probe'), None)
         messages = body.get('input' if response_mode else 'messages', [])
+        if model.startswith('mock-learning-loop'):
+            if not tools:
+                text = '已根据现有资料整理出回答。'
+                return self.json({'output_text': text} if response_mode else
+                                 {'choices': [{'message': {'role': 'assistant', 'content': text}}]})
+            previous = sum(m.get('type') == 'function_call_output' or m.get('role') == 'tool' for m in messages)
+            count = 15 if model.endswith('batch') else 1
+            call = lambda i: ('重复检索' if model.endswith('repeat') else f'工具检索 {previous+i}')
+            calls = [{'id': f'call-{previous+i}', 'name': 'search_questions',
+                      'args': json.dumps({'query': call(i)})} for i in range(count)]
+            if response_mode:
+                return self.json({'output': [{'type': 'function_call', 'id': c['id'], 'call_id': c['id'],
+                                              'name': c['name'], 'arguments': c['args']} for c in calls]})
+            return self.json({'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [
+                {'id': c['id'], 'type': 'function', 'function': {'name': c['name'], 'arguments': c['args']}} for c in calls]}}]})
+        if model.startswith('mock-job'):
+            payload = json.loads(messages[-1]['content'])
+            jd = payload['jd']
+            suggestions = []
+            for key in list(payload['fields'])[:1]:
+                suggestions.append(dict(kind='rewrite', target=key, jd=jd[:30],
+                                        replacement='使用 Python 实现工具调用。', reason='突出项目技术点'))
+            for material in payload['projects'][:1]:
+                suggestions.append(dict(kind='project', id=material['id'], jd=jd[:30], reason='对应岗位要求'))
+            if model.endswith('invalid'):
+                suggestions.append(dict(kind='project', id='bad-id', jd=jd[:30], reason='invalid'))
+            if model.endswith('mixed'):
+                suggestions.extend([
+                    dict(suggestions[0], jd='这不是 JD 原文'),
+                    dict(suggestions[0], target='basic:email'),
+                    dict(suggestions[0], replacement='x' * 5001),
+                    dict(suggestions[0]),  # Duplicate valid target.
+                    dict(kind='project', id='bad-id', jd=jd[:30], reason='无效素材'),
+                    None,
+                ])
+            if model.endswith('no-valid'):
+                suggestions = [dict(kind='project', id='bad-id', jd=jd[:30], reason='不存在的素材')]
+            if model.endswith('empty'):
+                suggestions = []
+            if model.endswith('slow'):
+                time.sleep(2)
+            text = json.dumps(dict(suggestions=suggestions, greeting='您好，我有 Python 项目经验。'),
+                              ensure_ascii=False)
+            if model.endswith('malformed-json'):
+                text = '{"suggestions":'
+            if response_mode:
+                return self.json({'output_text': text, 'output': []})
+            return self.json({'choices': [{'message': {'role': 'assistant', 'content': text}}]})
         if model.startswith('mock-resume'):
             content = messages[-1]['content']
-            if isinstance(content, list):
-                if model.endswith('no-vision'):
+            payload = None if isinstance(content, list) else json.loads(content)
+            if isinstance(content, list) or isinstance(payload, dict) and 'text' in payload:
+                if isinstance(content, list) and model.endswith('no-vision'):
                     self.send_response(400); self.end_headers()
                     self.wfile.write(b'{"error":{"message":"image content is unsupported"}}')
                     return
@@ -45,7 +98,6 @@ class MockProvider(BaseHTTPRequestHandler):
                         'publications': [], 'skills': ['Python']}
                 text = json.dumps(data, ensure_ascii=False)
             else:
-                payload = json.loads(content)
                 if isinstance(payload, list):
                     text = json.dumps({'issues': [
                         {'id': field['id'], 'original': '错字', 'replacement': '规范', 'reason': '模拟校对建议'}
@@ -88,8 +140,10 @@ class MockProvider(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value, ensure_ascii=False).encode('utf-8'))
 
 
-def start_mock(port=0):
+def start_mock(port=0, ssl_context=None):
     server = ThreadingHTTPServer(('127.0.0.1', port), MockProvider)
+    if ssl_context:
+        server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
     server.requests = []
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     return server

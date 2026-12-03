@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
+import {validateResumeResult,type ResumeTask} from './resume-result';
 
-export type ResumeTask = 'polish' | 'proofread' | 'pdf';
+export type {ResumeTask} from './resume-result';
 type Model = {id:string; name:string; model:string; keyConfigured:boolean};
 type Run = {id:string; controller:AbortController};
 
@@ -70,18 +71,29 @@ export function useResumeTask() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let size = 0;
       let result: T | undefined;
       const consume = (line:string)=>{
+        if (request.controller.signal.aborted || !mounted.current) return;
         if (!line.trim()) return;
         const event = JSON.parse(line);
         if (event.type === 'error') throw new Error(event.message);
-        if (event.type === 'delta' && mounted.current) onDelta?.(event.text);
-        if (event.type === 'result') result = event.value as T;
+        if (event.type === 'delta') {
+          if (typeof event.text !== 'string') throw new Error('模型返回了无效的文本片段。');
+          onDelta?.(event.text);
+        }
+        if (event.type === 'result') {
+          if (result !== undefined) throw new Error('模型返回了重复结果，请重新生成。');
+          result = validateResumeResult(task,input,event.value) as T;
+        }
       };
       try {
         while (true) {
           const {done,value} = await reader.read();
+          request.controller.signal.throwIfAborted();
           if (done) break;
+          size += value.byteLength;
+          if (size > 12_000_000) throw new Error('模型响应过大，请缩小输入后重试。');
           buffer += decoder.decode(value,{stream:true});
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
@@ -90,7 +102,7 @@ export function useResumeTask() {
         consume(buffer + decoder.decode());
       } finally {reader.releaseLock();}
       if (result === undefined) throw new Error('模型响应中断，未收到完整结果。');
-      if (mounted.current) return result;
+      if (mounted.current && !request.controller.signal.aborted) return result;
     } catch (failure) {
       if (mounted.current && !request.controller.signal.aborted) {
         setError(failure instanceof Error ? failure.message : '模型任务暂时无法完成。');
@@ -116,19 +128,60 @@ export async function openLocalPdf(file:File) {
   return task;
 }
 
-export async function pdfImages(file:File,signal:AbortSignal) {
-  if (file.size > 20_000_000) throw new Error('选择 20 MB 以内的 PDF。');
+export type ImportSource = {text:string; pages?:string[]};
+type PageProgress = (page:number,total:number)=>void;
+
+export async function importSource(file:File,signal:AbortSignal,progress:PageProgress):Promise<ImportSource> {
+  if (file.size > 20_000_000) throw new Error('导入文件需小于 20 MB。');
+  if (/\.(md|markdown|txt)$/i.test(file.name)) return {text:(await file.text()).trim()};
+  if (!/\.pdf$/i.test(file.name)) throw new Error('请选择 JSON、Markdown、TXT 或 PDF 文件。');
   const task = await openLocalPdf(file);
-  const abortPdf = ()=>{void task.destroy();};
+  const abortPdf = ()=>{void task.destroy().catch(()=>{});};
   signal.addEventListener('abort',abortPdf,{once:true});
   try {
     signal.throwIfAborted();
     const pdf = await task.promise;
-    if (pdf.numPages > 10) throw new Error('AI 识别支持 10 页以内的 PDF。');
-    const images:string[] = [];
-    let bytes = 0;
+    if (pdf.numPages > 20) throw new Error('请导入 20 页以内的简历 PDF。');
+    const pages:string[] = [];
     for (let index=1;index<=pdf.numPages;index++) {
       signal.throwIfAborted();
+      progress(index,pdf.numPages);
+      const page = await pdf.getPage(index);
+      const content = await page.getTextContent();
+      let text = '';
+      let y: number | undefined;
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const nextY = item.transform[5];
+        if (text && y !== undefined && Math.abs(nextY-y) > 3 && !text.endsWith('\n')) text += '\n';
+        text += item.str + (item.hasEOL ? '\n' : ' ');
+        y = nextY;
+      }
+      pages.push(text.trim());
+      page.cleanup();
+    }
+    return {text:pages.join('\n\n').trim(),pages};
+  } finally {
+    signal.removeEventListener('abort',abortPdf);
+    await task.destroy();
+  }
+}
+
+export async function pdfImages(file:File,signal:AbortSignal,pageNumbers?:number[],progress?:PageProgress) {
+  if (file.size > 20_000_000) throw new Error('选择 20 MB 以内的 PDF。');
+  const task = await openLocalPdf(file);
+  const abortPdf = ()=>{void task.destroy().catch(()=>{});};
+  signal.addEventListener('abort',abortPdf,{once:true});
+  try {
+    signal.throwIfAborted();
+    const pdf = await task.promise;
+    const indices = pageNumbers ?? Array.from({length:pdf.numPages},(_,index)=>index+1);
+    if (indices.length > 10) throw new Error('每次最多视觉识别 10 页，请拆分文件后重试。');
+    const images:string[] = [];
+    let bytes = 0;
+    for (const index of indices) {
+      signal.throwIfAborted();
+      progress?.(images.length+1,indices.length);
       const page = await pdf.getPage(index);
       const base = page.getViewport({scale:1});
       const viewport = page.getViewport({scale:Math.min(2,1550/base.width,2450/base.height)});

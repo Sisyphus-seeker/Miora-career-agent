@@ -124,7 +124,7 @@ export const createResumeFromAIResult = (result: any, fileName: string, locale =
         description: toListHtml(item?.description),
         visible: true,
       }))
-      .filter((item: any) => item.school || item.major || item.degree),
+      .filter((item: any) => item.school || item.major || item.degree || item.startDate || item.endDate || item.gpa || item.description),
     experience: experience
       .map((item: any) => ({
         id: generateUUID(),
@@ -151,7 +151,7 @@ export const createResumeFromAIResult = (result: any, fileName: string, locale =
         ),
         visible: true,
       }))
-      .filter((item: any) => item.name || item.role || item.date || item.description),
+      .filter((item: any) => item.name || item.role || item.date || item.description || item.link),
     skillContent,
     publications,
     menuSections: [

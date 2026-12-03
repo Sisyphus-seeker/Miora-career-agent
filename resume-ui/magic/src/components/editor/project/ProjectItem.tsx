@@ -108,12 +108,12 @@ const ProjectEditor: React.FC<ProjectEditorProps> = ({ project, onSave }) => {
   );
 };
 
-const ProjectItem = ({ project }: { project: Project }) => {
+const ProjectItem = ({ project, openOnMount }: { project: Project; openOnMount?:boolean }) => {
   const { updateProjects, deleteProject, setDraggingProjectId } =
     useResumeStore();
   const dragControls = useDragControls();
   const [expandedId, setExpandedId] = useState<string | null>(() =>
-    templateExampleRow("projects", project.id) === templateExample.projects[0] ? project.id : null
+    openOnMount || templateExampleRow("projects", project.id) === templateExample.projects[0] ? project.id : null
   );
   const [isUpdating, setIsUpdating] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -139,6 +139,7 @@ const ProjectItem = ({ project }: { project: Project }) => {
   return (
     <Reorder.Item
       id={project.id}
+      data-editor-entry-id={project.id}
       value={project}
       dragListener={false}
       dragControls={dragControls}

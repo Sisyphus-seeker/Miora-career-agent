@@ -24,7 +24,7 @@ const ExperienceSection: React.FC<ExperienceSectionProps> = ({ experiences, glob
       <SectionTitle type="experience" globalSettings={globalSettings} showTitle={showTitle} />
       <AnimatePresence mode="popLayout">
         {visibleExperiences?.map((exp) => (
-          <motion.div key={exp.id} layout="position" className={cn("relative pb-6 last:border-0 last:pb-0", showTimeline ? "pl-5 border-l-[1.5px] border-[#e5e7eb]" : "")} style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
+          <motion.div key={exp.id} data-resume-entry-id={exp.id} layout="position" className={cn("relative pb-6 last:border-0 last:pb-0", showTimeline ? "pl-5 border-l-[1.5px] border-[#e5e7eb]" : "")} style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
             {/* Timeline Dot */}
             {showTimeline && <div className="absolute left-[-2.25px] top-2.5 w-1.5 h-1.5 bg-black rounded-full" />}
             

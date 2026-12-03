@@ -12,10 +12,12 @@ import webbrowser
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from planner_backend import PlannerConflict
 from resume_backend import ResumeConflict
-from daily_issues import load_builtin_issues
+from job_applications import JobApplications, JobConflict
+from daily_issues import load_builtin_issues, render_practice, valid_date
+from study_backend import Study, StudyConflict, TOPIC_ID
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'interview_bank'
@@ -96,7 +98,11 @@ class Store:
         from planner_backend import Planner
         self.planner = Planner(self)
         from resume_backend import Resumes
+        from resume_materials import ResumeMaterials
         self.resumes = Resumes(self)
+        self.resume_materials = ResumeMaterials(self)
+        self.study = Study(self)
+        self.jobs = JobApplications(self)
 
     @contextmanager
     def connect(self):
@@ -108,24 +114,41 @@ class Store:
         finally:
             db.close()
 
-    def state(self):
+    def state(self, include_topics=False, scope=None):
         with self.connect() as db:
             db.execute('BEGIN')
-            return {'drafts': [draft(r) for r in db.execute('SELECT * FROM drafts ORDER BY issue,qid')],
-                    'attempts': self.attempts(db),
-                    'issues': self.issues(db)}
+            drafts = self.practice_rows(db, 'drafts', 'issue,qid', include_topics, scope)
+            return {'drafts': [draft(r) for r in drafts],
+                    'attempts': self.attempts(db, include_topics, scope),
+                    'issues': [] if scope else self.issues(db)}
 
     def issues(self, db=None):
         return [{'date': i['date'], 'n': i['n'], 'count': len(i['questions'])}
                 for i in self.catalog.issues(db)]
 
-    def attempts(self, db):
-        return [attempt(r, self.catalog.question(r['issue'], r['qid'], db))
-                for r in db.execute('SELECT * FROM attempts ORDER BY created_at,aid')]
+    def question(self, issue, qid, db=None):
+        if isinstance(issue, str) and TOPIC_ID.fullmatch(issue):
+            return self.study.topic_question(issue, qid, db)
+        return self.catalog.question(issue, qid, db)
+
+    def saved_draft(self, issue, qid):
+        with self.connect() as db:
+            row = db.execute('SELECT * FROM drafts WHERE issue=? AND qid=?', (issue, qid)).fetchone()
+            return draft(row) if row else None
+
+    def practice_rows(self, db, table, order, include_topics, scope):
+        if scope:
+            return db.execute(f'SELECT * FROM {table} WHERE issue=? ORDER BY {order}', (scope,))
+        where = '' if include_topics else "WHERE issue NOT LIKE 'topic-%'"
+        return db.execute(f'SELECT * FROM {table} {where} ORDER BY {order}')
+
+    def attempts(self, db, include_topics=False, scope=None):
+        return [attempt(r, self.question(r['issue'], r['qid'], db))
+                for r in self.practice_rows(db, 'attempts', 'created_at,aid', include_topics, scope)]
 
     def save(self, data):
         key = (data.get('issue'), data.get('id'))
-        if not self.catalog.question(*key):
+        if not self.question(*key):
             raise ValueError('未知期号或题目')
         text, marks = validate_content(data)
         token = data.get('mutationId')
@@ -157,7 +180,7 @@ class Store:
             raise ValueError('缺少作答版本列表')
         if not isinstance(ids, list) or not ids or len(set(ids)) != len(ids):
             raise ValueError('重做题目列表错误')
-        if any(not self.catalog.question(issue, qid) for qid in ids):
+        if any(not self.question(issue, qid) for qid in ids):
             raise ValueError('未知题目')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -175,8 +198,9 @@ class Store:
                     archived += 1
                 db.execute('''UPDATE drafts SET text='', marks='[]',compared=0,revision=revision+1,
                               mutation=?,updated_at=? WHERE issue=? AND qid=?''', (token, now(), issue, row['qid']))
+            scope = issue if TOPIC_ID.fullmatch(issue) else None
             result = {'archived': archived, 'drafts': [draft(db.execute('SELECT * FROM drafts WHERE issue=? AND qid=?', (issue, qid)).fetchone()) for qid in ids],
-                      'attempts': self.attempts(db)}
+                      'attempts': self.attempts(db, scope=scope)}
             db.execute('INSERT INTO operations VALUES(?,?)', (token, dump(result)))
             return result
 
@@ -194,7 +218,7 @@ class Store:
                 if not isinstance(d, dict):
                     raise ValueError('草稿格式错误')
                 key = (d.get('issue'), d.get('id'))
-                if not self.catalog.question(*key, db=db):
+                if not self.question(*key, db=db):
                     continue
                 text, marks = validate_content(d)
                 row = db.execute('SELECT * FROM drafts WHERE issue=? AND qid=?', key).fetchone()
@@ -208,7 +232,7 @@ class Store:
             for a in attempts:
                 if not isinstance(a, dict):
                     raise ValueError('历史格式错误')
-                if not self.catalog.question(a.get('issue'), a.get('id'), db):
+                if not self.question(a.get('issue'), a.get('id'), db):
                     continue
                 text, marks = validate_content(a)
                 if not text.strip():
@@ -257,6 +281,36 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.allowed():
             return
         path = urlparse(self.path).path
+        if path in ('/api/jobs', '/api/jobs/resume', '/api/jobs/editor'):
+            jobs = self.server.store.jobs
+            params = parse_qs(urlparse(self.path).query)
+            key = params.get('id', [''])[0]
+            try:
+                if path.endswith('/editor'):
+                    return self.respond(jobs.editor(key))
+                if path.endswith('/resume'):
+                    if 'candidate' in params:
+                        with self.server.store.connect() as db:
+                            record = jobs.resume(db, {'id': params['candidate'][0],
+                                                      'revision': int(params.get('revision', ['0'])[0])})
+                        return self.respond({'data': record['data']})
+                    expected = int(params['revision'][0]) if 'revision' in params else None
+                    return self.respond({'data': jobs.preview(key, params.get('variant', ['original'])[0],
+                                                              params.get('event', [''])[0], expected)})
+                return self.respond(jobs.get(key) if key else {'items': jobs.list()})
+            except JobConflict as error:
+                return self.respond({'error': str(error)}, 409)
+            except ValueError as error:
+                return self.respond({'error': str(error)}, 400)
+            except sqlite3.Error:
+                return self.respond({'error': '岗位投递数据暂时不可用，请重试。'}, 503)
+        if path.startswith('/api/study/'):
+            try:
+                return self.study_get(path)
+            except (ValueError, TypeError) as error:
+                return self.respond({'error': str(error)}, 400)
+            except sqlite3.Error:
+                return self.respond({'error': '学习准备数据暂时不可用，请重试。'}, 503)
         if path.startswith('/api/agent/'):
             from agent_backend import get_agent
             try:
@@ -274,20 +328,30 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(self.server.store.planner.state())
         if path == '/api/resumes':
             return self.respond(self.server.store.resumes.state())
+        if path == '/api/resumes/materials':
+            return self.respond({'materials': self.server.store.resume_materials.records()})
         if path in {'/api/state', '/api/export'}:
-            state = self.server.store.state()
+            state = self.server.store.state(include_topics=path == '/api/export')
             if path == '/api/export':
                 from agent_backend import get_agent
                 state['agent'] = get_agent(self.server).data.export()
                 state['issueCatalog'] = self.server.store.catalog.issues()
                 state['planner'] = self.server.store.planner.export()
                 state['resumes'] = self.server.store.resumes.export()
+                state['resumeMaterials'] = self.server.store.resume_materials.records(include_deleted=True)
+                state['study'] = self.server.store.study.export()
+                state['jobApplications'] = self.server.store.jobs.export()
             return self.respond(state)
         if path.startswith('/api/'):
             return self.respond({'error': '接口不存在'}, 404)
         match = re.fullmatch(r'/daily-10-(\d{4}-\d{2}-\d{2})\.html', path)
-        if match:
-            page = self.server.store.catalog.render(match[1])
+        topic_match = re.fullmatch(r'/(topic-[0-9a-f-]{36})\.html', path)
+        if match or topic_match:
+            if topic_match:
+                topic = self.server.store.study.topic(topic_match[1])
+                page = render_practice(topic['id'], topic['questions'], topic['title']) if topic else None
+            else:
+                page = self.server.store.catalog.render(match[1])
             if page is None:
                 return self.send_error(404, 'Issue not published')
             body = page.encode('utf-8')
@@ -305,13 +369,75 @@ class Handler(SimpleHTTPRequestHandler):
             return
         return super().do_GET()
 
+    def study_get(self, path):
+        query = parse_qs(urlparse(self.path).query)
+        def arg(key):
+            return query.get(key, [''])[0]
+        def number(key, default, lower, upper):
+            value = int(arg(key) or default)
+            if not lower <= value <= upper:
+                raise ValueError('分页或版本参数超出范围')
+            return value
+        study = self.server.store.study
+        if path == '/api/study/topics':
+            return self.respond({'items': study.topics()})
+        if path == '/api/study/folders':
+            return self.respond({'items': study.folders()})
+        if path == '/api/study/sheet':
+            ident = arg('id')
+            if not TOPIC_ID.fullmatch(ident) or not study.topic(ident):
+                return self.respond({'error': '找不到这个专题'}, 404)
+            return self.respond(self.server.store.state(scope=ident))
+        if path == '/api/study/source':
+            version = number('version', 1, 1, 2**53-1) if arg('version') else None
+            if arg('download') != '1':
+                return self.respond(study.source(arg('id'), version))
+            name, raw = study.source(arg('id'), version, download=True)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(name, safe=''))
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        page, limit = number('page', 0, 0, 10000), number('limit', 20, 1, 30)
+        keyword = arg('q').strip()[:300]
+        if path == '/api/study/notes':
+            return self.respond(study.notes(keyword, page, limit, arg('id'), arg('issue'), arg('qid')))
+        if path == '/api/study/sources':
+            return self.respond(study.sources(keyword, arg('kind'), page, limit, arg('folder')))
+        if path == '/api/study/review':
+            before = valid_date(arg('before')) if arg('before') else ''
+            after = valid_date(arg('after')) if arg('after') else ''
+            if before and after and before < after:
+                raise ValueError('结束日期须晚于或等于开始日期')
+            return self.respond(study.review(keyword, arg('chapter'), arg('kind'), arg('mastered') == '1',
+                                             before, after, page, limit))
+        if path == '/api/study/review-item':
+            return self.respond(study.review_item(arg('issue'), arg('qid'), page, min(limit, 10)))
+        if path == '/api/study/daily-progress':
+            if arg('id'):
+                issue = self.server.store.catalog.get(valid_date(arg('id')))
+                issues = [issue] if issue else []
+            else:
+                issues = self.server.store.catalog.issues()
+            with self.server.store.connect() as db:
+                summary = {r['issue']: (r['answered'], r['mastered']) for r in db.execute('''
+                    SELECT issue,SUM(trim(text,char(9)||char(10)||char(13)||' ')!='') AS answered,
+                    SUM(mastered) AS mastered FROM drafts WHERE issue NOT LIKE 'topic-%' GROUP BY issue''')}
+            return self.respond({'items': [{'date': i['date'], 'n': i['n'], 'count': len(i['questions']),
+                'answered': summary.get(i['date'], (0, 0))[0], 'mastered': summary.get(i['date'], (0, 0))[1]}
+                for i in reversed(issues)]})
+        return self.respond({'error': '接口不存在'}, 404)
+
     def handle_write(self):
         if not self.allowed():
             return
         try:
             length = int(self.headers.get('Content-Length', '0'))
             path = urlparse(self.path).path
-            limit = 50_000_000 if path == '/api/import' else 16_000_000 if path.startswith('/api/resumes') else 5_000_000
+            limit = (100_000_000 if path == '/api/import' else 16_000_000
+                     if path.startswith('/api/resumes') or path in ('/api/study/file', '/api/jobs') else 5_000_000)
             if length <= 0 or length > limit:
                 raise ValueError('请求内容大小错误')
             data = json.loads(self.rfile.read(length))
@@ -324,15 +450,32 @@ class Handler(SimpleHTTPRequestHandler):
             if route == ('POST', '/api/resumes/assist'):
                 from agent_backend import get_agent
                 return get_agent(self.server).resume_assist(self, data)
+            if route == ('POST', '/api/jobs/assist'):
+                from agent_backend import get_agent
+                return get_agent(self.server).job_assist(self, data)
+            if route == ('POST', '/api/study/assist'):
+                from agent_backend import get_agent
+                return get_agent(self.server).study_assist(self, data)
             if route == ('POST', '/api/daily/check'):
                 from daily_issues import get_daily
                 return self.respond(get_daily(self.server).check())
             if self.command == 'POST' and route[1].startswith('/api/agent/'):
                 from agent_backend import get_agent
                 return get_agent(self.server).handle_post(self, route[1], data)
+            study = self.server.store.study
             methods = {('PUT', '/api/draft'): self.server.store.save,
+                       ('POST', '/api/jobs'): self.server.store.jobs.write,
+                       ('PUT', '/api/study/notes'): study.save_note,
+                       ('POST', '/api/study/file'): study.put_file,
+                       ('PUT', '/api/study/folders'): study.save_folder,
+                       ('PUT', '/api/study/source-folder'): study.move_source,
+                       ('POST', '/api/study/note-source'): study.import_note,
+                       ('POST', '/api/study/remove-source'): study.remove_source,
+                       ('POST', '/api/study/topics'): study.save_topic,
                        ('PUT', '/api/planner/item'): self.server.store.planner.save,
                        ('PUT', '/api/resumes/document'): self.server.store.resumes.save,
+                       ('POST', '/api/resumes/materials'): self.server.store.resume_materials.save,
+                       ('POST', '/api/resumes/import'): self.server.store.resume_materials.import_candidate,
                        ('POST', '/api/planner/delete'): self.server.store.planner.delete,
                        ('POST', '/api/restart'): self.server.store.restart,
                        ('POST', '/api/import'): self.server.store.import_legacy}
@@ -340,13 +483,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.respond({'error': '接口不存在'}, 404)
             if route == ('POST', '/api/import') and 'resumes' in data:
                 self.server.store.resumes.import_records(data['resumes'])
+            if route == ('POST', '/api/import') and 'resumeMaterials' in data:
+                self.server.store.resume_materials.restore(data['resumeMaterials'])
             if route == ('POST', '/api/import') and 'planner' in data:
                 self.server.store.planner.import_records(data['planner'])
             if route == ('POST', '/api/import') and ('agent' in data or 'sessions' in data):
                 from agent_backend import get_agent
                 get_agent(self.server).data.import_records(data.get('agent', data))
+            if route == ('POST', '/api/import') and 'study' in data:
+                study.restore(data['study'])
+            if route == ('POST', '/api/import') and 'jobApplications' in data:
+                self.server.store.jobs.restore(data['jobApplications'])
             return self.respond(methods[route](data))
-        except (Conflict, PlannerConflict, ResumeConflict) as err:
+        except (Conflict, PlannerConflict, ResumeConflict, StudyConflict, JobConflict) as err:
             return self.respond({'error': str(err)}, 409)
         except (ValueError, TypeError, KeyError, UnicodeError) as err:
             return self.respond({'error': str(err)}, 400)

@@ -25,7 +25,7 @@ const ExperienceSection: React.FC<ExperienceSectionProps> = ({ experiences, glob
             <AnimatePresence mode="popLayout">
                 <div className="flex flex-col gap-6" style={{ marginTop: `${globalSettings?.paragraphSpacing || 16}px` }}>
                     {visibleExperiences?.map((exp) => (
-                        <motion.div key={exp.id} layout="position" className="group">
+                        <motion.div key={exp.id} data-resume-entry-id={exp.id} layout="position" className="group">
                             {/* 不对称网格对齐头部 */}
                             <div className="flex items-baseline justify-between gap-3">
                                 <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">

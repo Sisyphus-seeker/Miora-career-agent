@@ -225,3 +225,9 @@
 @media (max-width:760px) { .miora-practice .sheet { margin:0 10px; padding:22px 18px; border-radius:22px; } .head-title { font-size:28px; } .q { display:block; padding:26px 0; } .q-no { margin-bottom:12px; } .q-title { font-size:19px; } .ref { display:none; } .linkbtn,.redo,.answer-toggle { min-height:40px; } .review { padding:18px; } .issue-nav select { max-width:190px; } }
 @media (forced-colors:active) { .pad { color:CanvasText; background:Canvas; } .pad-backdrop { display:none; } }
 @media print { .miora-practice .sheet { margin:0; padding:0; max-width:none; } .pad-backdrop { border:1px dashed var(--line); } .q-body { min-width:0; } }
+.practice-notes { margin-top:12px; color:var(--muted); font-size:13px; }
+.practice-notes summary { cursor:pointer; }
+.practice-note-list { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:7px; }
+.practice-note-list a,.practice-citations a { color:var(--accent); font-size:13px; overflow-wrap:anywhere; }
+.practice-citations a { display:inline-block; margin-right:8px; }
+.rv-entry:focus { outline:2px solid var(--accent); outline-offset:2px; }
