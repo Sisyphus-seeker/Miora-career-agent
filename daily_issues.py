@@ -55,6 +55,25 @@ def load_builtin_issues():
         return json.loads(local.read_text(encoding='utf-8'))
     if (ROOT / 'interview_bank/questions.json').is_file():
         return []
+
+
+def render_practice(ident, questions, topic_title=None, number='', date_label='', reference=''):
+    def script_json(value):
+        return (json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
+                .replace('&', '\\u0026').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
+
+    from html import escape
+    values = {'TITLE': escape(topic_title or '今日十题'), 'DATE_LABEL': escape(date_label),
+              'SHEET_TYPE': 'topic' if topic_title else 'daily',
+              'ISSUE_LABEL': ('专题练习' if topic_title else f'第 <strong>{number}</strong> 期 · {date_label}'),
+              'DATA_JSON': script_json(questions), 'DATE_JSON': script_json(ident),
+              'TOPIC_JSON': script_json(bool(topic_title)),
+              'TICKS': '<span class="tick"></span>' * len(questions),
+              'COUNT': str(len(questions)),
+              'REFERENCE_NOTE': ('参考要点依据所选知识库资料生成。可通过题目下方的出处回看原文。'
+                                 if topic_title else reference + ' 同一轮内题目不重复。')}
+    template = (ROOT / 'templates/practice.html').read_text(encoding='utf-8')
+    return re.sub(r'\{\{([A-Z_]+)\}\}', lambda m: values[m[1]], template)
     # The public checkout starts with one example issue when no private catalog is installed.
     questions = json.loads((ROOT / 'examples/interview-questions.json').read_text(encoding='utf-8'))[:10]
     return [{'date': '2026-11-30', 'n': 1, 'questions': [
@@ -199,15 +218,12 @@ class IssueCatalog:
         if not issue: return None
         date = dt.date.fromisoformat(day)
         week = ['周一','周二','周三','周四','周五','周六','周日'][date.weekday()]
-        script_json = lambda value: json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-        values = {'DATE': day, 'NUMBER': str(issue['n']).zfill(2),
-                  'DATE_LABEL': f'{date.year} 年 {date.month} 月 {date.day} 日 {week}',
-                  'DATA_JSON': script_json(issue['questions']), 'DATE_JSON': script_json(day),
-                  'REFERENCE_NOTE': ('参考答案摘自本地题库原文；未提供标准答案的题目会明确提示，可向 Agent 讨论。'
-                                     if issue.get('origin') == 'bank-daily' else
-                                     '答案要点沿用原期次整理内容；第 4 章为行为面开放题，给出回答框架。')}
-        template = (ROOT / 'templates/practice.html').read_text(encoding='utf-8')
-        return re.sub(r'\{\{(DATE|NUMBER|DATE_LABEL|DATA_JSON|DATE_JSON|REFERENCE_NOTE)\}\}', lambda m: values[m[1]], template)
+        reference = ('参考答案摘自本地题库原文；未提供标准答案的题目会明确提示，可向 Agent 讨论。'
+                     if issue.get('origin') == 'bank-daily' else
+                     '答案要点沿用原期次整理内容；第 4 章为行为面开放题，给出回答框架。')
+        return render_practice(day, issue['questions'], number=str(issue['n']).zfill(2),
+                               date_label=f'{date.year} 年 {date.month} 月 {date.day} 日 {week}',
+                               reference=reference)
 
 
 class DailyScheduler:

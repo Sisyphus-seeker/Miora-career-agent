@@ -38,12 +38,12 @@ function ResumeThumbnail({resume}: {resume: ResumeData}) {
   </div>;
 }
 
-export function ResumeGallery({resumes, importing, onCreate, onTemplates, onImport, onOpen, onCopy, onDelete}: {
+export function ResumeGallery({resumes, onCreate, onTemplates, onImport, onMaterials, onOpen, onCopy, onDelete}: {
   resumes: ResumeData[];
-  importing: boolean;
   onCreate: () => void;
   onTemplates: () => void;
   onImport: () => void;
+  onMaterials: () => void;
   onOpen: (id: string) => void;
   onCopy: (id: string) => void;
   onDelete: (id: string) => void;
@@ -52,9 +52,8 @@ export function ResumeGallery({resumes, importing, onCreate, onTemplates, onImpo
     <style>{RESUME_LAYOUT_CSS}</style>
     <div className="resume-library-actions">
       <button onClick={onTemplates}><LayoutTemplate size={16}/>简历模板</button>
-      <button onClick={onImport} disabled={importing} title="导入 JSON、Markdown 或 PDF">
-        <Upload size={16}/>{importing ? '正在导入…' : '导入简历'}
-      </button>
+      <button onClick={onMaterials}>个人简历素材库</button>
+      <button onClick={onImport}><Upload size={16}/>导入简历</button>
     </div>
     <div className="resume-grid">
       <button className="new-resume-card" onClick={onCreate}>

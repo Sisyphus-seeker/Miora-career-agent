@@ -205,6 +205,15 @@ export interface MenuSection {
   order: number;
 }
 
+export interface ResumeMaterialReference {
+  materialId: string;
+  materialRevision: number;
+  kind: "basic" | "education" | "experience" | "projects" | "skills" | "selfEvaluation" | "publications";
+  targetId: string;
+  /** Only the fields actually used in the resume; private notes are excluded. */
+  content: Record<string, string>;
+}
+
 export interface ResumeData {
   id: string;
   title: string;
@@ -212,6 +221,7 @@ export interface ResumeData {
   updatedAt: string;
   templateId: string | null | undefined;
   templateExamples?: boolean;
+  materialReferences?: ResumeMaterialReference[];
   basic: BasicInfo;
   education: Education[];
   experience: Experience[];

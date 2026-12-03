@@ -26,6 +26,7 @@ node_modules/
 *.zip
 *.key
 *.pem
+!/tests/fixtures/localhost-test.pem
 *.pfx
 .venv/
 .idea/

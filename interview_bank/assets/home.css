@@ -101,12 +101,12 @@ body.resume-view { display:flex; flex-direction:column; height:100dvh; padding-b
 .resume-view .app-mobilebar { flex:none; }
 .resume-view .app-content {
   display:flex; flex:1; flex-direction:column; min-height:0; max-width:none;
-  padding-block:16px clamp(10px,var(--resume-bottom-space,10px),28dvh);
+  padding-block:16px 0;
 }
 .resume-view .page-heading { flex:none; justify-content:flex-start; gap:10px; margin:0 0 10px; }
 .resume-view .page-heading time { margin-left:auto; }
 .resume-view [data-view=resume] { display:flex; flex:1; flex-direction:column; min-height:0; }
-#resume-frame { display:block; flex:1; min-height:0; border:0; width:100%; color-scheme:light; }
+#resume-frame { display:block; flex:1; min-height:0; border:0; width:100%; color-scheme:light; background:var(--bg); }
 .resume-nav-collapsed .app-content { margin-left:0; }
 .resume-nav-collapsed .app-sidebar { transform:translateX(-100%); visibility:hidden; pointer-events:none; }
 .resume-nav-motion .app-sidebar { transition:transform 170ms cubic-bezier(.2,.75,.25,1), visibility 0s; }

@@ -24,7 +24,7 @@ const ExperienceSection: React.FC<ExperienceSectionProps> = ({ experiences, glob
             <SectionTitle type="experience" globalSettings={globalSettings} showTitle={showTitle} />
             <AnimatePresence mode="popLayout">
                 {visibleExperiences?.map((exp) => (
-                    <motion.div key={exp.id} layout="position" style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
+                    <motion.div key={exp.id} data-resume-entry-id={exp.id} layout="position" style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
                         <motion.div className="flex items-center gap-2">
                             <div className={`font-bold ${flexLayout ? "" : "flex-[1.5]"}`} style={{ fontSize: `${globalSettings?.subheaderSize || 16}px` }}>
                                 {exp.company}

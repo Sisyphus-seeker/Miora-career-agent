@@ -25,7 +25,7 @@ const ProjectSection: React.FC<ProjectSectionProps> = ({ projects, globalSetting
           const projectLink = getProjectLinkMeta(project);
 
           return (
-          <motion.div key={project.id} layout="position" className="relative pb-6 last:pb-0" style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
+          <motion.div key={project.id} data-resume-entry-id={project.id} layout="position" className="relative pb-6 last:pb-0" style={{ marginTop: `${globalSettings?.paragraphSpacing}px` }}>
             
             <motion.h4 layout="position" className="font-bold text-black" style={{ fontSize: `${globalSettings?.subheaderSize || 18}px`, lineHeight: "1.2" }}>
               {project.name}

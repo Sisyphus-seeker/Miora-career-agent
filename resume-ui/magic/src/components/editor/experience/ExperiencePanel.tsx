@@ -8,7 +8,7 @@ import { Experience } from "@/types/resume";
 import { useResumeStore } from "@/store/useResumeStore";
 import { generateUUID } from "@/utils/uuid";
 
-const ExperiencePanel = () => {
+const ExperiencePanel = ({focusEntryId}: {focusEntryId?:string}) => {
   const t = useTranslations("workbench.experiencePanel");
   const { activeResume, updateExperience, updateExperienceBatch } =
     useResumeStore();
@@ -42,7 +42,7 @@ const ExperiencePanel = () => {
         className="space-y-3"
       >
         {experience.map((item) => (
-          <ExperienceItem key={item.id} experience={item}></ExperienceItem>
+          <ExperienceItem key={item.id} experience={item} openOnMount={focusEntryId===item.id}/>
         ))}
 
         <Button onClick={handleCreateProject} className="w-full">

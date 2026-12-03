@@ -77,10 +77,10 @@ const ProjectEditor: React.FC<ProjectEditorProps> = ({
   );
 };
 
-const ExperienceItem = ({ experience }: { experience: Experience }) => {
+const ExperienceItem = ({ experience, openOnMount }: { experience: Experience; openOnMount?:boolean }) => {
   const dragControls = useDragControls();
   const [expandedId, setExpandedId] = useState<string | null>(() =>
-    templateExampleRow("experience", experience.id) === templateExample.experience[0] ? experience.id : null
+    openOnMount || templateExampleRow("experience", experience.id) === templateExample.experience[0] ? experience.id : null
   );
   const { updateExperience, deleteExperience } = useResumeStore();
   const [isUpdating, setIsUpdating] = useState(false);
@@ -107,6 +107,7 @@ const ExperienceItem = ({ experience }: { experience: Experience }) => {
   return (
     <Reorder.Item
       id={experience.id}
+      data-editor-entry-id={experience.id}
       value={experience}
       dragListener={false}
       dragControls={dragControls}

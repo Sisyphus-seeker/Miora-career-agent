@@ -66,6 +66,13 @@ export class ResumeSync {
   this.flight.set(id,task);await task;if(this.queue.has(id))return this.flush(id);
  }
  async flushAll(){await Promise.all([...this.queue.keys()].map(id=>this.flush(id)));}
+ acceptImport(record:Record){
+  this.meta.set(record.id,record);
+  this.paused=true;
+  try {store.getState().addResume(record.data);}
+  finally {this.paused=false;}
+  this.onChange();
+ }
  async delete(id:string){
   await this.flush(id);const record=this.meta.get(id);if(!record)return;
   const result=await api('/document',{id,revision:record.revision,mutationId:crypto.randomUUID(),deleted:true});this.meta.set(id,result);

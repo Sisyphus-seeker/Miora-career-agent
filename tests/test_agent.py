@@ -2,11 +2,13 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import ssl
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
@@ -56,6 +58,112 @@ class AgentTest(unittest.TestCase):
         with urlopen(request, timeout=20) as response:
             return [json.loads(line) for line in response if line.strip()]
 
+    def test_job_assist_is_read_only_and_checks_grounded_structure(self):
+        from test_resume import document
+
+        jobs = self.core.store.jobs
+        resume = self.core.store.resumes.save(dict(id='r1', revision=0, mutationId='first',
+            data=document(id='r1', basic={'email': 'private@example.invalid'},
+                          projects=[{'name': '工具', 'description': '<p>Python 工具调用</p>'}])))
+        self.core.store.resume_materials.save({'material': {
+            'id': 'related', 'kind': 'projects', 'note': '私密素材备注',
+            'content': {'name': 'Python 工具项目', 'description': '<p>工具调用</p>'},
+        }})
+        row = jobs.write(dict(id='j1', revision=0, mutationId='first-job', action='edit',
+                              company='ACME', title='Agent', jd='需要 Python 工具调用', note='私密岗位备注'))['job']
+        ref = jobs.resume_ref(resume)
+        row = jobs.write(dict(id='j1', revision=row['revision'], mutationId='select',
+                              action='select', resume=ref))['job']
+
+        def assist(task):
+            body = dict(requestId='job-' + str(uuid4()), task=task, id='j1',
+                        revision=row['revision'], resume=ref)
+            request = Request(self.url + '/api/jobs/assist', json.dumps(body).encode(),
+                              headers={'Content-Type': 'application/json'})
+            with urlopen(request, timeout=20) as response:
+                return [json.loads(line) for line in response if line.strip()]
+
+        for protocol in ('chat-completions', 'responses'):
+            self.configure('mock-job', protocol)
+            result = assist('optimize')[-1]['value']
+            self.assertEqual(result['binding']['revision'], row['revision'])
+            self.assertEqual(result['suggestions'][0]['original'], 'Python 工具调用')
+            self.assertEqual(result['suggestions'][1]['id'], 'related')
+            wire = self.mock.requests[-1]
+            self.assertNotIn('tools', wire)
+            wire_text = json.dumps(wire, ensure_ascii=False)
+            for secret in ('private@example.invalid', '私密素材备注', '私密岗位备注'):
+                self.assertNotIn(secret, wire_text)
+            self.assertIn('Python', assist('greeting')[-1]['value']['greeting'])
+
+        for protocol in ('chat-completions', 'responses'):
+            for model, rejected in [('mock-job-invalid', 1), ('mock-job-mixed', 6)]:
+                with self.subTest(protocol=protocol, model=model):
+                    self.configure(model, protocol)
+                    result = assist('optimize')[-1]['value']
+                    self.assertEqual(len(result['suggestions']), 2)
+                    self.assertEqual(result['suggestions'][0]['original'], 'Python 工具调用')
+                    self.assertEqual(result['suggestions'][1]['id'], 'related')
+                    self.assertIn(str(rejected), result['warnings'][0])
+                    self.assertNotIn('bad-id', json.dumps(result))
+            for model in ('mock-job-no-valid', 'mock-job-malformed-json'):
+                self.configure(model, protocol)
+                failure = assist('optimize')[-1]
+                self.assertEqual(failure['code'], 'invalid_output')
+                self.assertIn('重新生成', failure['message'])
+            self.configure('mock-job-empty', protocol)
+            result = assist('optimize')[-1]['value']
+            self.assertEqual(result['suggestions'], [])
+            self.assertEqual(result['warnings'], [])
+        for status, code, text in [(401, 'authentication_failed', '认证失败'),
+                                   (402, 'quota_exceeded', '余额'), (429, 'rate_limited', '限流'),
+                                   (400, 'invalid_request', '协议'), (404, 'invalid_request', '模型名称'),
+                                   (503, 'model_unavailable', '模型暂时不可用')]:
+            with self.subTest(status=status):
+                self.configure('mock-http-' + str(status))
+                failure = assist('optimize')[-1]
+                self.assertEqual(failure['code'], code)
+                self.assertIn(text, failure['message'])
+                self.assertNotIn('test-secret', json.dumps(failure))
+                self.assertNotIn('private upstream', json.dumps(failure))
+        self.assertEqual(jobs.get('j1'), row)
+        self.assertEqual(self.core.store.resumes.export(), [resume])
+
+    def test_model_https_requires_trusted_certificate(self):
+        certificate = ROOT / 'tests/fixtures/localhost-test.pem'
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(certificate)
+        self.mock.shutdown(); self.mock.server_close()
+        self.mock = start_mock(ssl_context=tls)
+        self.api('settings', dict(name='本机 HTTPS 测试',
+            baseUrl='https://127.0.0.1:%s/v1' % self.mock.server_port,
+            apiKey='test-secret-never-real', model='mock-job', protocol='chat-completions',
+            webMode='web_search_options'))
+        profile = self.agent.data.profile()
+        payload = {'job': {'id': 'test', 'revision': 1, 'company': '虚构', 'title': '开发', 'jd': 'Python'},
+                   'resume': {'id': 'test-resume', 'revision': 1}, 'fields': {}, 'projects': [],
+                   'facts': '', 'capability': 'job-application.optimize@1'}
+
+        def request():
+            connection, response = self.agent.request('/job-assist', {
+                'id': 'job-' + str(uuid4()), 'task': 'optimize', 'profile': profile, 'input': payload})
+            try:
+                return [json.loads(line) for line in response if line.strip()]
+            finally:
+                connection.close()
+
+        events = request()
+        self.assertEqual(events[0]['code'], 'certificate_error', events)
+        self.assertIn('安全证书校验失败', events[0]['message'])
+        self.assertEqual(self.mock.requests, [])  # No private payload crosses an untrusted TLS connection.
+        self.assertNotIn('test-secret', json.dumps(events))
+        self.agent.process.terminate(); self.agent.process.wait(timeout=4)
+        self.agent.process.stdout.close()
+        with patch.dict(os.environ, {'NODE_EXTRA_CA_CERTS': str(certificate)}):
+            events = request()
+        self.assertEqual(events[0]['type'], 'result', events)
+        self.assertEqual(events[0]['value']['suggestions'], [])
+
     def test_resume_assist_uses_chosen_models_without_saving_chat_or_resume(self):
         for protocol in ('chat-completions', 'responses'):
             profile = self.configure('mock-resume', protocol)
@@ -72,6 +180,22 @@ class AgentTest(unittest.TestCase):
             request = self.mock.requests[-1]
             message = request['input' if protocol == 'responses' else 'messages'][-1]
             self.assertEqual(message['content'][1]['type'], 'input_image' if protocol == 'responses' else 'image_url')
+            mixed_text = '第 1 页\n文档助手'
+            events = self.resume_assist('pdf', profile, {
+                'images': ['data:image/jpeg;base64,YWJj'], 'imagePages': [2], 'text': mixed_text,
+            })
+            self.assertEqual(events[-1]['value']['basic']['name'], '赵薇')
+            request = self.mock.requests[-1]
+            message = request['input' if protocol == 'responses' else 'messages'][-1]
+            context = json.loads(message['content'][0]['text'].split('\n', 1)[1])
+            self.assertEqual(context, {'imagePages': [2], 'text': mixed_text})
+            self.assertEqual(len(message['content']), 2)
+            source = '项目经历\n文档助手。'
+            events = self.resume_assist('import_text', profile, {'text': source})
+            self.assertEqual(events[-1]['value']['projects'][0]['name'], '文档助手')
+            request = self.mock.requests[-1]
+            message = request['input' if protocol == 'responses' else 'messages'][-1]
+            self.assertEqual(json.loads(message['content']), {'text': source})
         self.assertEqual(self.api('sessions'), [])
         self.assertEqual(self.core.store.resumes.export(), [])
 
@@ -80,6 +204,9 @@ class AgentTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as invalid:
             self.resume_assist('pdf', profile, {'images': ['https://example.invalid/personal.pdf']})
         self.assertEqual(invalid.exception.code, 400)
+        with self.assertRaises(HTTPError) as invalid_pages:
+            self.resume_assist('pdf', profile, {'images': ['data:image/jpeg;base64,YWJj'], 'imagePages': [2, 3]})
+        self.assertEqual(invalid_pages.exception.code, 400)
         self.assertEqual(self.mock.requests, [])
         result = self.resume_assist('pdf', profile, {'images': ['data:image/jpeg;base64,YWJj']})
         self.assertEqual(result[-1]['type'], 'error')
@@ -179,6 +306,23 @@ class AgentTest(unittest.TestCase):
         result = self.api('test', {'kind': 'connection'})
         self.assertIn('认证失败', result['message'])
         self.assertNotIn('test-secret', result['message'])
+
+    def test_learning_tool_budget_finishes_with_collected_material(self):
+        for protocol in ('chat-completions', 'responses'):
+            for pattern, expected_calls, expected_rounds in [('batch', 12, 1), ('rounds', 6, 6), ('repeat', 1, 2)]:
+                with self.subTest(protocol=protocol, pattern=pattern):
+                    self.configure('mock-learning-loop-' + pattern, protocol)
+                    start = len(self.mock.requests)
+                    events = self.chat(message='请整理几个相关概念')
+                    requests = self.mock.requests[start:]
+                    self.assertEqual(len(requests), expected_rounds + 1)
+                    self.assertNotIn('tools', requests[-1])
+                    self.assertEqual(sum(e['type'] == 'tool' for e in events), expected_calls + 1)  # Includes pre-search.
+                    self.assertFalse(any(e['type'] == 'error' for e in events), events)
+                    self.assertIn('查到的资料', ''.join(e.get('text', '') for e in events if e['type'] == 'status'))
+                    self.assertIn('工具返回的资料', str(requests[-1]))
+                    session = events[0]['sessionId']
+                    self.assertIn('整理出回答', self.api('messages?session=' + session)[-1]['content'])
 
     def test_cancel_and_worker_shutdown(self):
         self.configure('mock-slow')

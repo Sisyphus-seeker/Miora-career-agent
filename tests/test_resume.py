@@ -65,6 +65,56 @@ class ResumeTest(unittest.TestCase):
     def test_practice_and_planner_untouched(self):
         before=self.store.state();planner=self.store.planner.state();self.save()
         self.assertEqual(self.store.state(),before);self.assertEqual(self.store.planner.state(),planner)
+    def test_material_note_is_independent_and_restored_with_backup(self):
+        materials = self.store.resume_materials
+        doc = document(projects=[dict(id='entry',name='ETL 项目',description='<p>开发质量门禁</p>')])
+        project = dict(id='material-1',kind='projects',label='',note='强调质量校验',
+                       content=dict(name='ETL 项目',description='<p>开发质量门禁</p>'))
+        request = dict(resume=doc,materials=[project])
+        saved = materials.import_candidate(request)
+        self.assertEqual(materials.import_candidate(request),saved)
+        material = saved['materials'][0]
+        updated = materials.save(dict(material=dict(material,note='新版备注',content=dict(name='ETL 项目二期'))))
+        self.assertEqual(updated['revision'],2)
+        with self.assertRaises(ResumeConflict):
+            materials.save(dict(material=dict(material,note='过期备注')))
+        self.assertEqual(self.r.export()[0]['data']['projects'],doc['projects'])
+        self.assertNotIn('note',self.r.export()[0]['data']['projects'][0])
+        restored = Store(Path(self.temp.name)/'restored.sqlite3').resume_materials
+        restored.restore(materials.records(include_deleted=True))
+        self.assertEqual(restored.records()[0]['note'],'新版备注')
+        materials.save(dict(material=dict(updated,deleted=True)))
+        materials.restore(restored.records(include_deleted=True))
+        self.assertEqual(materials.records(),[])
+
+    def test_material_sources_survive_edits_and_backup_without_entering_content(self):
+        materials = self.store.resume_materials
+        first = dict(resumeId='resume-1',rowId='project-1',fingerprint='a'*64)
+        second = dict(resumeId='resume-1',rowId='project-2',fingerprint='b'*64)
+        body = dict(id='saved-project',kind='projects',content=dict(name='素材版项目'),sources=[first])
+        saved = materials.save({'material':body})
+        self.assertEqual(materials.save({'material':body}),saved)
+        updated = materials.save({'material':dict(body,revision=saved['revision'],sources=[second])})
+        self.assertEqual(updated['sources'],[first,second])
+        legacy_update = dict(updated,note='更新备注')
+        del legacy_update['sources']
+        material = materials.save({'material':legacy_update})
+        self.assertEqual(material['sources'],[first,second])
+        self.assertEqual(material['content']['name'],'素材版项目')
+        self.assertNotIn('_resumeSources',material['content'])
+        restored = Store(Path(self.temp.name)/'sources.sqlite3').resume_materials
+        restored.restore(materials.records(include_deleted=True))
+        self.assertEqual(restored.records()[0]['sources'],[first,second])
+        materials.save({'material':dict(material,deleted=True)})
+        self.assertEqual(materials.records(),[])
+
+    def test_invalid_material_rolls_back_entire_import(self):
+        materials = self.store.resume_materials
+        project = dict(id='material-1',kind='projects',note='项目备注',content=dict(name='有效项目'))
+        with self.assertRaises(ValueError):
+            materials.import_candidate(dict(resume=document(),materials=[project,dict(project,id='bad',note=[])]))
+        self.assertEqual(self.r.export(),[])
+        self.assertEqual(materials.records(),[])
     def test_http_export_restore_contract_and_conflict(self):
         core=ThreadingHTTPServer(('127.0.0.1',0),Handler);core.store=self.store;t=threading.Thread(target=core.serve_forever,daemon=True);t.start()
         base='http://127.0.0.1:'+str(core.server_port)

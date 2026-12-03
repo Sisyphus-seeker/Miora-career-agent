@@ -61,6 +61,7 @@
 .agent-message { margin-bottom:20px; }
 .agent-message-label { color:var(--muted); font-size:11px; margin-bottom:6px; }
 .agent-prose { font-size:14px; line-height:1.85; white-space:pre-wrap; overflow-wrap:anywhere; }
+.agent-prose.study-markdown { font-size:14px; line-height:1.85; white-space:normal; }
 .agent-message.user .agent-prose { background:var(--accent-wash); border-radius:16px 16px 4px 16px; padding:10px 14px; }
 .agent-prose pre { margin:10px 0; padding:12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow-x:auto; white-space:pre; font-size:12px; }
 .agent-prose code { background:var(--surface); border-radius:4px; padding:2px 4px; }

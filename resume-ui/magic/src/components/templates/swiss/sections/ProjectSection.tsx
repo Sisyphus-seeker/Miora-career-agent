@@ -32,7 +32,7 @@ const ProjectSection: React.FC<ProjectSectionProps> = ({ projects, globalSetting
                         });
 
                         return (
-                            <motion.div key={project.id} layout="position" className="group">
+                            <motion.div key={project.id} data-resume-entry-id={project.id} layout="position" className="group">
                                 {/* 项目排版头部 */}
                                 <div className="flex items-baseline justify-between gap-3">
                                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">

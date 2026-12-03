@@ -140,6 +140,26 @@ def validate(raw):
         if value is None or type(value) in (bool,int,float):return value
         raise ValueError('不支持的简历字段')
     data=clean(data)
+    if 'materialReferences' in data:
+        refs = data['materialReferences']
+        if not isinstance(refs, list) or len(refs) > 500:
+            raise ValueError('简历素材来源记录格式错误')
+        source_fields = {key: set(fields) - {'id'} for key, fields in schemas.items()
+                         if key in ('education', 'experience', 'projects', 'publications')}
+        source_fields.update(basic={'name', 'title', 'email', 'phone', 'location', 'birthDate', 'employementStatus'},
+                             skills={'skillContent'}, selfEvaluation={'selfEvaluationContent'})
+        for ref in refs:
+            if not isinstance(ref, dict) or set(ref) != {'materialId', 'materialRevision', 'kind', 'targetId', 'content'}:
+                raise ValueError('简历素材来源记录格式错误')
+            ident(ref['materialId'])
+            kind, target, content = ref['kind'], ref['targetId'], ref['content']
+            if (type(ref['materialRevision']) is not int or ref['materialRevision'] < 1
+                    or not isinstance(kind, str) or kind not in source_fields
+                    or not isinstance(target, str) or not 1 <= len(target) <= 200
+                    or kind in ('basic', 'skills', 'selfEvaluation') and target != kind
+                    or not isinstance(content, dict) or not content or not set(content) <= source_fields[kind]
+                    or any(not isinstance(value, str) for value in content.values())):
+                raise ValueError('简历素材来源记录格式错误')
     data.setdefault('customData',{});data.setdefault('globalSettings',{})
     data.setdefault('skillContent','');data.setdefault('selfEvaluationContent','')
     string_fields(data,('skillContent','selfEvaluationContent','activeSection','createdAt','updatedAt'))
@@ -159,10 +179,14 @@ class Resumes:
     @staticmethod
     def record(row):
         return dict(id=row['id'],revision=row['revision'],mutationId=row['mutation'],deleted=bool(row['deleted']),data=json.loads(row['payload']),updatedAt=row['updated_at'])
+    def get(self, key, db):
+        row = db.execute('SELECT * FROM resume_documents WHERE id=?', (ident(key),)).fetchone()
+        return self.record(row) if row else None
+
     def export(self):
         with self.store.connect() as db:return [self.record(r) for r in db.execute('SELECT * FROM resume_documents ORDER BY updated_at,id')]
     def state(self):return {'documents':self.export()}
-    def save(self,body):
+    def save(self, body, db=None):
         key=ident(body.get('id'));revision=body.get('revision');token=body.get('mutationId')
         if type(revision) is not int or revision<0:raise ValueError('缺少简历版本')
         if not isinstance(token,str) or not 1<=len(token)<=100:raise ValueError('缺少保存标识')
@@ -170,17 +194,25 @@ class Resumes:
         if type(deleted) is not bool:raise ValueError('删除状态错误')
         data=None if deleted else validate(body.get('data'))
         if data and data['id']!=key:raise ValueError('简历编号不一致')
-        with self.store.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            old=db.execute('SELECT * FROM resume_documents WHERE id=?',(key,)).fetchone()
-            if old and old['mutation']==token:return self.record(old)
-            follows=old and body.get('parentMutationId')==old['mutation'] and revision+1==old['revision']
-            if (old and old['revision']!=revision and not follows) or (not old and revision!=0) or (old and old['deleted']):
-                raise ResumeConflict('这份简历已在其他页面更新。当前内容已本机暂存，请先导出当前简历，再重新读取数据库版本。')
-            if deleted and not old:raise ValueError('简历不存在')
-            stamp=now()
-            db.execute('INSERT OR REPLACE INTO resume_documents VALUES(?,?,?,?,?,?)',(key,revision+1 if not old else old['revision']+1,token,int(deleted),old['payload'] if deleted else dump(data),stamp))
-            return self.record(db.execute('SELECT * FROM resume_documents WHERE id=?',(key,)).fetchone())
+        if db is None:
+            with self.store.connect() as connection:
+                connection.execute('BEGIN IMMEDIATE')
+                return self._write(connection, body, key, revision, token, deleted, data)
+        return self._write(db, body, key, revision, token, deleted, data)
+
+    def _write(self, db, body, key, revision, token, deleted, data):
+        old=db.execute('SELECT * FROM resume_documents WHERE id=?',(key,)).fetchone()
+        if old and old['mutation']==token:
+            if bool(old['deleted']) != deleted or not deleted and json.loads(old['payload']) != data:
+                raise ResumeConflict('同一保存标识对应的内容不一致，请重新读取并保存。')
+            return self.record(old)
+        follows=old and body.get('parentMutationId')==old['mutation'] and revision+1==old['revision']
+        if (old and old['revision']!=revision and not follows) or (not old and revision!=0) or (old and old['deleted']):
+            raise ResumeConflict('这份简历已在其他页面更新。当前内容已本机暂存，请先导出当前简历，再重新读取数据库版本。')
+        if deleted and not old:raise ValueError('简历不存在')
+        stamp=now()
+        db.execute('INSERT OR REPLACE INTO resume_documents VALUES(?,?,?,?,?,?)',(key,revision+1 if not old else old['revision']+1,token,int(deleted),old['payload'] if deleted else dump(data),stamp))
+        return self.record(db.execute('SELECT * FROM resume_documents WHERE id=?',(key,)).fetchone())
     def import_records(self,records):
         if not isinstance(records,list) or len(records)>2000:raise ValueError('简历备份格式错误')
         checked=[]
